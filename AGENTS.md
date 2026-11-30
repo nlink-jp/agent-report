@@ -93,11 +93,15 @@ whether they do, and gem-usage-lens is their other consumer.
   the order changed and the run times are no longer trustworthy.
   `ceiling_refused` and `tool_args_invalid` also mark a call as not run.
   Refusals that leave no record — gem-agent's loop-guard skip, an
-  interruption before execution, a call to an unknown name, and invalid
-  arguments in gem-agent and in lagent before v0.34.2 — enter `run_sec` at
-  almost zero; that residue is accepted. A call whose arguments did not
-  parse carries `args_error` and no `args` in the message; only the key's
-  presence is read (its shell lane is not counted). One-shot runs deny at the gate without
+  interruption before execution, a call to an unknown name — enter
+  `run_sec` at almost zero; that residue is accepted. A call whose
+  arguments did not parse carries `args_error` and no `args` in the
+  message (lagent from its first release, nagent). Before lagent v0.34.2 it
+  ran on empty arguments and left no refusal, so it is a call like any
+  other; only `tool_args_invalid` marks it as not run. Its missing `args`
+  read as naming no lane (`unrecorded`), as the runtimes' `ParseLane`
+  reads an empty `access`; a refused call does not widen its response's
+  kind (`argsRefused`), one that ran does. One-shot runs deny at the gate without
   asking and record `source: operator`, so `operator_wait_sec` holds
   near-zero samples from them (launch mode is not recorded).
 - **Undeclared shell lanes**: both runtimes' `ParseLane` reads a missing or

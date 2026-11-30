@@ -388,4 +388,3 @@ func TestNoHomeAndNoVariableIsAnError(t *testing.T) {
 		t.Errorf("with the variable set: err = %v; want none", err)
 	}
 }
-

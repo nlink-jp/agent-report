@@ -89,7 +89,7 @@ zone). Then, per runtime:
 | `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend) |
 | `retries` | backoff retries of model calls by status, by kind of call and by model, the seconds of backoff, and how many of the sessions come from a build that records retries at all |
 | `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`: a call to a tool the model was offered; lagent records it from v0.34.2, nagent always, gem-agent never — see `not_recorded`), MCP calls / servers / tools / elapsed / run seconds |
-| `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane; a call whose arguments did not parse is in no lane), timeouts |
+| `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane, including one whose arguments did not parse), timeouts |
 | `approvals` | auto-approve decisions by tier, approval-prompt decisions by source, seconds spent waiting for your answer at the prompt, hook denials |
 | `interventions` | round-limit and loop interventions |
 | `modes` | sessions that started with auto-approve or read-only (counted once per session, resumes included), mode changes |
@@ -132,8 +132,8 @@ nothing.
 `multi_call_by_kind` sorts the responses with several calls into
 `read_only` (built-in tools the runtimes mark as changing nothing,
 read-lane shell calls — including a shell call that names no lane, which
-runs in the read lane — and calls whose arguments did not parse, which ran
-nothing), `with_mcp_or_web` (those plus MCP, `web_fetch` or
+runs in the read lane; a call the runtime refused because its arguments did
+not parse ran nothing and does not change a response's kind), `with_mcp_or_web` (those plus MCP, `web_fetch` or
 `web_search` calls) and `other`. For each kind, `sequential_sec` adds up the
 run seconds of every call and `if_parallel_sec` adds up only each response's
 longest call — what the calls would have taken had they run at once,
@@ -181,9 +181,10 @@ count of 0 both when nothing was cached and when the server reported no
 count, so a lagent "miss" may be a call whose cache use is unknown; nagent
 does the same on an OpenAI-compatible backend.
 
-lagent and nagent write no usage record at all for a model call whose
-OpenAI-compatible server reported no token counts, so such calls are absent
-from `tokens` and `main_calls`; `not_recorded.calls_without_usage` says so.
+The runtimes write no usage record at all for a model call whose response
+carried no token counts — in practice an OpenAI-compatible server that
+ignores `include_usage` (lagent, nagent) — so such calls are absent from
+`tokens` and `main_calls`; `not_recorded.calls_without_usage` says so.
 nagent's own items (`tokens_by_backend_kind`, `uses`,
 `main_calls.by_backend_kind`) are printed even when empty, and left out of
 the other runtimes' reports.

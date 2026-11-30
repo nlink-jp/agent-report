@@ -599,8 +599,8 @@ func TestCallWithInvalidArgumentsDidNotRun(t *testing.T) {
 	if rt.Tools.ArgsInvalid != 2 {
 		t.Errorf("args invalid = %d; want 2", rt.Tools.ArgsInvalid)
 	}
-	if len(rt.Shell.ByLane) != 0 {
-		t.Errorf("lanes = %v; a shell call whose arguments did not parse names no lane", rt.Shell.ByLane)
+	if !equal(rt.Shell.ByLane, map[string]int{Unrecorded: 1}) {
+		t.Errorf("lanes = %v; a shell call whose arguments did not parse carries none, so it named no lane", rt.Shell.ByLane)
 	}
 	if st := rt.Tools.Builtin["write_file"]; st.ElapsedSec.N != 1 || st.RunSec.N != 0 {
 		t.Errorf("write_file elapsed %+v run %+v; want elapsed n=1, run n=0", st.ElapsedSec, st.RunSec)
@@ -650,18 +650,30 @@ func TestRuntimeNotesOfNagentStartNoTurn(t *testing.T) {
 	}
 }
 
-// A call whose arguments did not parse ran nothing, so it does not make a
-// response of reads into "other".
-func TestBrokenCallDoesNotWidenItsResponse(t *testing.T) {
-	s := newSession("v0.34.2", "m").
+// A call the runtime refused for its arguments ran nothing, so it does not
+// widen its response. Before lagent v0.34.2 the same call ran on empty
+// arguments and left no refusal, so there it still widens.
+func TestRefusedCallDoesNotWidenItsResponse(t *testing.T) {
+	broken := map[string]any{"name": "mcp__whois-lookup__lookup", "args_error": "arguments are not a JSON object"}
+	refused := newSession("v0.34.2", "m").
 		add(0, "message", user("go")).
-		add(1, "message", calls(call("read_file", nil), map[string]any{"name": "shell_exec", "args_error": "arguments are not a JSON object"})).
+		add(1, "message", calls(call("read_file", nil), broken)).
 		add(2, "message", result("read_file", "x")).
-		add(3, "tool_args_invalid", map[string]any{"name": "shell_exec", "reason": "r"}).
-		add(3.1, "message", result("shell_exec", "error"))
-	rt := run(Options{}, s.f)
-	if g, ok := rt.Tools.MultiCallByKind[groupReadOnly]; !ok || g.Calls != 2 {
-		t.Errorf("multi_call_by_kind = %+v; want one read_only response of 2 calls", rt.Tools.MultiCallByKind)
+		add(3, "tool_args_invalid", map[string]any{"name": "mcp__whois-lookup__lookup", "reason": "r"}).
+		add(3.1, "message", result("mcp__whois-lookup__lookup", "error"))
+	l := New("lagent", Options{})
+	l.Add(refused.f)
+	if g := l.Result().Tools.MultiCallByKind; g[groupReadOnly].Calls != 2 || len(g) != 1 {
+		t.Errorf("refused: multi_call_by_kind = %+v; want one read_only response of 2 calls", g)
+	}
+	ran := newSession("v0.34.1", "m").
+		add(0, "message", user("go")).
+		add(1, "message", calls(call("read_file", nil), broken)).
+		add(2, "message", result("read_file", "x")).
+		add(4, "message", result("mcp__whois-lookup__lookup", "ok"))
+	o := New("lagent", Options{})
+	o.Add(ran.f)
+	if g := o.Result().Tools.MultiCallByKind; g[groupMCPOrWeb].Calls != 2 || g[groupMCPOrWeb].SequentialSec != 3 || len(g) != 1 {
+		t.Errorf("ran: multi_call_by_kind = %+v; want one with_mcp_or_web response of 2 calls and 3 s", g)
 	}
 }
-

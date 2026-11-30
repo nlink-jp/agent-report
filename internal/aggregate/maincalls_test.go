@@ -437,13 +437,10 @@ func TestNotRecordedIsSaidPerRuntime(t *testing.T) {
 		}
 	}
 	n := NotRecorded("nagent")
-	for _, rt := range []string{"lagent", "nagent"} {
+	for _, rt := range []string{"gem-agent", "lagent", "nagent"} {
 		if _, ok := NotRecorded(rt)["calls_without_usage"]; !ok {
 			t.Errorf("%s's report does not say a call without token counts leaves no usage record", rt)
 		}
-	}
-	if _, ok := NotRecorded("gem-agent")["calls_without_usage"]; ok {
-		t.Error("gem-agent's report claims calls_without_usage")
 	}
 	if _, ok := n["cache_misses"]; !ok {
 		t.Error("nagent's report does not explain cache_misses (its OpenAI-compatible backend)")

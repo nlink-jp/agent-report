@@ -26,19 +26,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- A call whose arguments did not parse no longer makes its response
-  `other` in `multi_call_by_kind`: it ran nothing and counts as a read.
-- `not_recorded.calls_without_usage` (lagent, nagent): a model call whose
-  OpenAI-compatible server reported no token counts leaves no usage record.
+- `not_recorded.calls_without_usage`: a model call whose response carried
+  no token counts (in practice an OpenAI-compatible server that ignores
+  `include_usage`) leaves no usage record and is missing from `tokens` and
+  `main_calls`.
 - `retries.by_cause` counted gem-agent's `error` (a failed attempt with no
   HTTP status, which nagent writes too) as `other`; it is now its own cause.
 - lagent from v0.34.2 writes `tool_args_invalid` when it answers a call whose
   arguments did not parse without running it. The record was counted as an
   unknown record kind and the call entered `run_sec`; it is now a known kind,
   the call counts as not run, and `tools.args_invalid` counts such calls.
-  Such a call carries no arguments in the record, so a shell call among
-  them was counted in the `other` lane; it is now in no lane. `not_recorded`
-  says that lagent before v0.34.2 and gem-agent write no such record.
+  A refused call no longer widens its response's kind in
+  `multi_call_by_kind`. `not_recorded` says that lagent before v0.34.2 and
+  gem-agent write no such record.
+- A call whose arguments did not parse carries no arguments in the record
+  (lagent from its first release, nagent); a shell call among them was
+  counted in the `other` lane, and is now `unrecorded` — it named no lane,
+  and the runtimes run such a call in the read lane.
 - The default transcript location now follows `GEMAGENT_STATE_DIR` and
   `LAGENT_STATE_DIR`, the variables the runtimes move their state with. A
   user who had set one saw that runtime reported `missing`.
