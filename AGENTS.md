@@ -131,6 +131,15 @@ whether they do, and gem-usage-lens is their other consumer.
   untagged ones included (both came over before its first release). Its
   injected notes open with `nagent:` / `note from nagent:`. Its retry causes
   add `connection` and `error` (`openaiRetryCause`, `retryCause`).
+- **nagent's backend kind and uses**: `usage.backend_kind` and the
+  header's `uses[]` are read through closed sets (`backendKinds`,
+  `purposes`); `uses[].model` through `modelRe`. `backend` is the profile
+  name the user chose — free text that no closed set or pattern can hold —
+  and is never decoded (`transcript.Header` and the usage struct leave it
+  out); nor are the header's `project` and `location`. The three nagent
+  items are nil for the other runtimes and left out of their reports
+  (`byNagent`, `omitempty`); the leak test plants the marker in all of
+  these fields of a nagent transcript.
 - **Retries**: gem-agent writes `model_retry` from v0.102.0 (its ADR-0116)
   — `retryEra`; lagent writes none; nagent always does. A session can hold one if its header,
   a `resumed` record's version, or a retry record itself says so. Only

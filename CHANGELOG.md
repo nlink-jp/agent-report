@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   from its first release; its resume and late-return notes do not start a
   turn; `not_recorded` says that its OpenAI-compatible backend cannot tell
   "nothing cached" from "no count reported".
+- For nagent: `tokens_by_backend_kind`, `main_calls.by_backend_kind` (the
+  main calls by the kind of backend that served them, so an
+  OpenAI-compatible server's unreported cache counts stay apart from
+  Vertex's), and `uses` (per use, the sessions by kind of backend and by
+  model). nagent's profile names, GCP project and location are never read.
 - `retries.by_cause` keeps `connection` (a dropped connection to an
   OpenAI-compatible server) and `error` (a failure with no status) apart
   from `other`.

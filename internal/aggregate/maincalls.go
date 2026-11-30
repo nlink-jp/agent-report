@@ -51,6 +51,10 @@ const (
 
 var resetOrder = []string{resetStart, resetCompaction, resetResume, resetClear, resetDeclared}
 
+// backendKindOrder is the rows of MainCalls.ByBackendKind: nagent's two
+// kinds, then a record that names none and one that names another.
+var backendKindOrder = []string{"vertex", "openai", Unrecorded, Other}
+
 // retryCauses are the values the runtimes write as a retry's cause: the
 // transient statuses they retry on, "connection" for a dropped connection
 // to an OpenAI-compatible server (nagent), and "error" for a failure that
@@ -122,12 +126,14 @@ type callSums struct {
 	waitTotal, retryTotal        float64
 	backoffSec                   float64
 	bySize, reset, byIdle, byAge map[string]*cellSum
+	byKind                       map[string]*cellSum
 }
 
 func newCallSums() callSums {
 	return callSums{
 		bySize: map[string]*cellSum{}, reset: map[string]*cellSum{},
 		byIdle: map[string]*cellSum{}, byAge: map[string]*cellSum{},
+		byKind: map[string]*cellSum{},
 	}
 }
 
@@ -156,7 +162,9 @@ func table(m map[string]*cellSum, order []string) []CallCell {
 	return out
 }
 
-func (c *callSums) result() MainCalls {
+// result draws MainCalls; withKind adds the table by backend kind, which
+// only nagent records.
+func (c *callSums) result(withKind bool) MainCalls {
 	sizes := make([]string, 0, len(sizeBuckets)+1)
 	for _, b := range sizeBuckets {
 		sizes = append(sizes, b.name)
@@ -167,7 +175,12 @@ func (c *callSums) result() MainCalls {
 		gaps = append(gaps, b.name)
 	}
 	gaps = append(gaps, gapTop)
+	var byKind []CallCell
+	if withKind {
+		byKind = table(c.byKind, backendKindOrder)
+	}
 	return MainCalls{
+		ByBackendKind:  byKind,
 		Calls:          c.calls,
 		WaitSec:        dist(c.wait),
 		WaitSecTotal:   round(c.waitTotal, 1),
@@ -278,9 +291,10 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		}
 	case "usage":
 		var u struct {
-			Source *string `json:"source"`
-			Prompt int     `json:"prompt"`
-			Cached int     `json:"cached"`
+			Source      *string `json:"source"`
+			BackendKind string  `json:"backend_kind"`
+			Prompt      int     `json:"prompt"`
+			Cached      int     `json:"cached"`
 		}
 		if json.Unmarshal(r.Data, &u) != nil {
 			return // the usage case of record counts it as unreadable
@@ -291,7 +305,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 			return
 		}
 		if counted {
-			s.mainCall(r.TS, u.Prompt, u.Cached)
+			s.mainCall(r.TS, closedSet(u.BackendKind, backendKinds), u.Prompt, u.Cached)
 		}
 		s.prevMainStart, s.prevMainEnd, s.reset = s.callStart, r.TS, ""
 		s.moveStart(r.TS)
@@ -307,7 +321,7 @@ func (s *sessionState) declared() {
 }
 
 // mainCall counts one main-loop call whose usage record was written at ts.
-func (s *sessionState) mainCall(ts time.Time, prompt, cached int) {
+func (s *sessionState) mainCall(ts time.Time, kind string, prompt, cached int) {
 	c := &s.a.calls
 	c.calls++
 	timed := !s.callStart.IsZero()
@@ -334,6 +348,7 @@ func (s *sessionState) mainCall(ts time.Time, prompt, cached int) {
 
 	hit := prompt > 0 && cached*2 >= prompt
 	cell(c.bySize, sizeBucket(prompt)).add(prompt, cached, hit, timed, wait)
+	cell(c.byKind, kind).add(prompt, cached, hit, timed, wait)
 	switch {
 	case s.reset != "":
 		cell(c.reset, s.reset).add(prompt, cached, hit, timed, wait)

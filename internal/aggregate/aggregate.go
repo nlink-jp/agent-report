@@ -77,10 +77,13 @@ var (
 	tokenSources = setOf("main", "risk", "progress_review", "compact",
 		"summarize_file", "web_search", "web_fetch", "agentic_file_search",
 		"riskbook_learn", "librarian")
-	tiers       = setOf("safe", "review", "block")
-	gateSources = setOf("operator", "allowlist")
-	triggers    = setOf("round-limit", "loop")
-	shellLanes  = setOf("read", "write", "operator")
+	tiers = setOf("safe", "review", "block")
+	// nagent's kinds of backend and its uses (nagent internal/backend).
+	backendKinds = setOf("vertex", "openai")
+	purposes     = setOf("main", "risk", "summary", "librarian")
+	gateSources  = setOf("operator", "allowlist")
+	triggers     = setOf("round-limit", "loop")
+	shellLanes   = setOf("read", "write", "operator")
 
 	// A release tag, or `git describe` output for a build between tags:
 	// digits and a commit hash only, so nothing else rides along.
@@ -122,7 +125,7 @@ func NotRecorded(runtime string) map[string]string {
 		m["retries"] = "lagent does not write a record when a model call is retried"
 		m["cache_misses"] = "lagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss in main_calls may be a call whose cache use is unknown"
 	case "nagent":
-		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown"
+		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown; main_calls.by_backend_kind keeps those calls apart"
 	default:
 		m["retries_in_older_sessions"] = "gem-agent before v0.102.0 wrote no record of a retry; retries.sessions_recording counts the sessions that could hold one"
 	}
@@ -162,18 +165,20 @@ func New(name string, opts Options) *Aggregator {
 		name: name,
 		opts: opts,
 		rt: Runtime{
-			Name:          name,
-			Transcripts:   "found",
-			Versions:      map[string]int{},
-			Models:        map[string]int{},
-			Tokens:        map[string]TokenBucket{},
-			TokensByModel: map[string]TokenBucket{},
-			Retries:       Retries{ByCause: map[string]int{}, BySource: map[string]int{}, ByModel: map[string]int{}},
-			Tools:         Tools{Builtin: map[string]ToolStat{}},
-			Shell:         Shell{ByLane: map[string]int{}},
-			Approvals:     Approvals{Auto: AutoApprovals{ByTier: map[string]int{}}, Gate: GateApprovals{BySource: map[string]int{}}},
-			Interventions: map[string]int{},
-			NotRecorded:   NotRecorded(name),
+			Name:                name,
+			Transcripts:         "found",
+			Versions:            map[string]int{},
+			Models:              map[string]int{},
+			Tokens:              map[string]TokenBucket{},
+			TokensByModel:       map[string]TokenBucket{},
+			TokensByBackendKind: byNagent(name, map[string]TokenBucket{}),
+			Uses:                byNagent(name, map[string]Use{}),
+			Retries:             Retries{ByCause: map[string]int{}, BySource: map[string]int{}, ByModel: map[string]int{}},
+			Tools:               Tools{Builtin: map[string]ToolStat{}},
+			Shell:               Shell{ByLane: map[string]int{}},
+			Approvals:           Approvals{Auto: AutoApprovals{ByTier: map[string]int{}}, Gate: GateApprovals{BySource: map[string]int{}}},
+			Interventions:       map[string]int{},
+			NotRecorded:         NotRecorded(name),
 		},
 		elapsed:    map[string][]float64{},
 		run:        map[string][]float64{},
@@ -223,6 +228,9 @@ func (a *Aggregator) Add(f transcript.File) {
 	a.rt.Sessions.Count++
 	a.rt.Versions[version(f.Header.Version)]++
 	a.rt.Models[closed(f.Header.Model, modelRe)]++
+	if a.rt.Uses != nil {
+		a.countUses(f.Header.Uses)
+	}
 
 	// Records before the period are still walked, uncounted, so a call
 	// made before the cutoff pairs with its result after it.
@@ -328,12 +336,13 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		s.message(r, m, true)
 	case "usage":
 		var u struct {
-			Source   *string `json:"source"`
-			Model    string  `json:"model"`
-			Prompt   int     `json:"prompt"`
-			Output   int     `json:"output"`
-			Thoughts int     `json:"thoughts"`
-			Cached   int     `json:"cached"`
+			Source      *string `json:"source"`
+			BackendKind string  `json:"backend_kind"`
+			Model       string  `json:"model"`
+			Prompt      int     `json:"prompt"`
+			Output      int     `json:"output"`
+			Thoughts    int     `json:"thoughts"`
+			Cached      int     `json:"cached"`
 		}
 		if json.Unmarshal(r.Data, &u) != nil {
 			unreadable()
@@ -358,6 +367,16 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		mb.Thoughts += u.Thoughts
 		mb.Cached += u.Cached
 		rt.TokensByModel[mk] = mb
+		if rt.TokensByBackendKind != nil {
+			kk := closedSet(u.BackendKind, backendKinds)
+			kb := rt.TokensByBackendKind[kk]
+			kb.Calls++
+			kb.Prompt += u.Prompt
+			kb.Output += u.Output
+			kb.Thoughts += u.Thoughts
+			kb.Cached += u.Cached
+			rt.TokensByBackendKind[kk] = kb
+		}
 		// Records written before the source field existed came from the
 		// main loop only; they count toward context size too.
 		if src == "main" || src == Unrecorded {
@@ -783,7 +802,7 @@ func (a *Aggregator) Result() Runtime {
 	rt.Tools.MCP.ElapsedSec = dist(a.mcpElapsed)
 	rt.Tools.MCP.RunSec = dist(a.mcpRun)
 	rt.Approvals.Gate.OperatorWaitSec = dist(a.wait)
-	rt.MainCalls = a.calls.result()
+	rt.MainCalls = a.calls.result(rt.Uses != nil)
 	rt.Retries.BackoffSecTotal = round(a.calls.backoffSec, 1)
 	rt.Tools.MultiCallByKind = make(map[string]CallGroup, len(a.groups))
 	for kind, g := range a.groups {
@@ -795,6 +814,35 @@ func (a *Aggregator) Result() Runtime {
 		}
 	}
 	return rt
+}
+
+// byNagent returns m for nagent and nil for the other runtimes, whose
+// records carry no backend kind: a nil map is left out of the report.
+func byNagent[M any](runtime string, m M) M {
+	if runtime == "nagent" {
+		return m
+	}
+	var zero M
+	return zero
+}
+
+// countUses counts a nagent session's assignment. A header without one
+// (a build from before the assignment was recorded) counts under
+// unrecorded, so the uses add up to the sessions.
+func (a *Aggregator) countUses(uses []transcript.Use) {
+	if len(uses) == 0 {
+		uses = []transcript.Use{{}}
+	}
+	for _, u := range uses {
+		key := closedSet(u.Purpose, purposes)
+		e, ok := a.rt.Uses[key]
+		if !ok {
+			e = Use{ByKind: map[string]int{}, Models: map[string]int{}}
+		}
+		e.ByKind[closedSet(u.BackendKind, backendKinds)]++
+		e.Models[closed(u.Model, modelRe)]++
+		a.rt.Uses[key] = e
+	}
 }
 
 // mcpServer returns the server part of an MCP tool name

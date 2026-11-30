@@ -28,15 +28,19 @@ type Period struct {
 
 // Runtime is one runtime's summary.
 type Runtime struct {
-	Name                string                 `json:"name"`
-	Transcripts         string                 `json:"transcripts"` // "found" or "missing"
-	Sessions            Sessions               `json:"sessions"`
-	Versions            map[string]int         `json:"versions"` // sessions per runtime version
-	Models              map[string]int         `json:"models"`   // sessions per header model
-	Turns               Turns                  `json:"turns"`
-	Context             Context                `json:"context"`
-	Tokens              map[string]TokenBucket `json:"tokens"` // per call source
-	TokensByModel       map[string]TokenBucket `json:"tokens_by_model"`
+	Name          string                 `json:"name"`
+	Transcripts   string                 `json:"transcripts"` // "found" or "missing"
+	Sessions      Sessions               `json:"sessions"`
+	Versions      map[string]int         `json:"versions"` // sessions per runtime version
+	Models        map[string]int         `json:"models"`   // sessions per header model
+	Turns         Turns                  `json:"turns"`
+	Context       Context                `json:"context"`
+	Tokens        map[string]TokenBucket `json:"tokens"` // per call source
+	TokensByModel map[string]TokenBucket `json:"tokens_by_model"`
+	// nagent only: the same calls by the kind of backend that served
+	// them, and the assignment each session started with.
+	TokensByBackendKind map[string]TokenBucket `json:"tokens_by_backend_kind,omitempty"`
+	Uses                map[string]Use         `json:"uses,omitempty"`
 	MainCalls           MainCalls              `json:"main_calls"`
 	Retries             Retries                `json:"retries"`
 	Tools               Tools                  `json:"tools"`
@@ -77,6 +81,14 @@ type Context struct {
 	Compactions               int     `json:"compactions"`
 }
 
+// Use is one of nagent's uses (main, risk, summary, librarian): how many
+// sessions started with it assigned to each kind of backend, and to which
+// model. The profile name the assignment also carries is never read.
+type Use struct {
+	ByKind map[string]int `json:"by_kind"`
+	Models map[string]int `json:"models"`
+}
+
 // TokenBucket is the spend of one call source.
 type TokenBucket struct {
 	Calls    int `json:"calls"`
@@ -109,7 +121,10 @@ type TokenBucket struct {
 // tools, approvals, the operator), ByPrefixAge from its start (the same
 // plus that call's own length). Neither includes the call's own length,
 // so a slow call does not move itself down its table. A call whose
-// predecessor's start is not known is in ByIdle only.
+// predecessor's start is not known is in ByIdle only. ByBackendKind
+// (nagent only) takes every call by the kind of backend that served it:
+// an OpenAI-compatible server may report no cached count at all, which
+// reads as a miss, so its calls are kept apart from Vertex's.
 type MainCalls struct {
 	Calls          int        `json:"calls"`
 	WaitSec        Dist       `json:"wait_sec"`
@@ -120,6 +135,7 @@ type MainCalls struct {
 	AfterReset     []CallCell `json:"after_reset"`
 	ByIdle         []CallCell `json:"by_idle"`
 	ByPrefixAge    []CallCell `json:"by_prefix_age"`
+	ByBackendKind  []CallCell `json:"by_backend_kind,omitempty"`
 }
 
 // CallCell is one row of a MainCalls table. Bucket is one of a fixed

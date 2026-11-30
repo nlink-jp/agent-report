@@ -30,11 +30,24 @@ type Record struct {
 	Data json.RawMessage `json:"data"`
 }
 
-// Header is the first record's data.
+// Header is the first record's data. The runtimes write more (the
+// project, the region, nagent's profile names); only what the report
+// counts is decoded.
 type Header struct {
 	Schema  int    `json:"schema"`
 	Version string `json:"version"`
 	Model   string `json:"model"`
+	// Uses is nagent's assignment at the session's start: each use's
+	// backend kind and model. The profile name beside them is free text
+	// and is not decoded.
+	Uses []Use `json:"uses"`
+}
+
+// Use is one entry of a nagent header's assignment.
+type Use struct {
+	Purpose     string `json:"purpose"`
+	BackendKind string `json:"backend_kind"`
+	Model       string `json:"model"`
 }
 
 // File is one transcript, read whole.

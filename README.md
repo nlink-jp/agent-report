@@ -80,7 +80,9 @@ zone). Then, per runtime:
 | `context` | largest prompt per session, cached share of prompt, compactions |
 | `tokens` | calls and tokens per call source (main loop, risk review, …) |
 | `tokens_by_model` | the same calls and tokens per model the runtime asked |
-| `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss |
+| `tokens_by_backend_kind` | nagent only: the same calls and tokens per kind of backend (`vertex`, `openai`) |
+| `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read |
+| `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend) |
 | `retries` | backoff retries of model calls by status, by kind of call and by model, the seconds of backoff, and how many of the sessions come from a build that records retries at all |
 | `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`; lagent from v0.34.2), MCP calls / servers / tools / elapsed / run seconds |
 | `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane), timeouts |
@@ -98,8 +100,8 @@ is a release tag or `git describe` output (a bare commit hash is shown as
 `dev`), a model is an id with at most one publisher prefix (`google/…`).
 Anything else is counted under `other` (or `unrecorded` when the field is
 absent). A model id you chose yourself is shown as you wrote it, so read the
-`models`, `tokens_by_model` and `retries.by_model` sections before you send
-the report.
+`models`, `tokens_by_model`, `retries.by_model` and (nagent) `uses` sections
+before you send the report.
 
 Turns start at a message you typed; the messages the runtimes inject (session
 facts, resume notes, `!` shell escapes, notes about interrupted calls) do not
@@ -158,6 +160,10 @@ and every row is printed even when empty:
   `by_prefix_age` counts from its start: the same plus how long that call
   took. Neither includes the call's own length, so a slow call does not move
   itself down the table.
+- `by_backend_kind` (nagent only) — every call, by the kind of backend that
+  served it (`vertex`, `openai`). An OpenAI-compatible server may report no
+  cached count at all, which reads as a miss, so look at its hits apart from
+  Vertex's.
 
 These tables show how hits and misses fall; they do not say why. The
 providers do not document how long a cached prompt is kept, and a miss in a

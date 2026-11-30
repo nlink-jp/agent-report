@@ -223,6 +223,13 @@ func TestReportCounts(t *testing.T) {
 		n.Anomalies.UnknownRecordKinds != 0 || n.Anomalies.UnmatchedDecisions != 0 {
 		t.Errorf("nagent = %+v (the resume and late-return notes are not turns; every nagent build records retries)", n)
 	}
+	if m := n.Uses["main"]; m.ByKind["openai"] != 1 || m.Models["other"] != 1 || n.Uses["other"].ByKind["other"] != 1 ||
+		n.TokensByBackendKind["openai"].Calls != 2 || len(n.MainCalls.ByBackendKind) != 4 {
+		t.Errorf("nagent uses %+v, tokens by kind %+v, main calls by kind %+v", n.Uses, n.TokensByBackendKind, n.MainCalls.ByBackendKind)
+	}
+	if g.Uses != nil || g.TokensByBackendKind != nil || l.Uses != nil {
+		t.Error("a gem-agent or lagent report carries nagent's items")
+	}
 	if g.Sessions.Count != 1 || g.Tools.MCP.Calls != 2 || g.Tools.UnknownNameCalls != 1 ||
 		g.Shell.ByLane["read"] != 1 || g.Shell.ByLane["other"] != 1 ||
 		g.Anomalies.UnknownRecordKinds != 1 || g.Anomalies.UnreadableLines != 1 {

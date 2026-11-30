@@ -519,3 +519,110 @@ func TestUnreadableRecordsAreCountedOnce(t *testing.T) {
 			rt.Retries.Count, rt.MainCalls.Calls, rt.Anomalies.UnreadableLines, rt.Anomalies.UnknownRecordKinds)
 	}
 }
+
+// nagent's usage record names the kind of backend that served the call.
+// Its main calls are also sorted by that kind, so an OpenAI-compatible
+// server's calls — whose cached count may be a "no count" 0 — stay apart
+// from Vertex's; the same kind sorts its tokens. Other runtimes record no
+// kind, and their reports leave these items out.
+func TestNagentSortsCallsAndTokensByBackendKind(t *testing.T) {
+	withKind := func(kind string, prompt, cached int) map[string]any {
+		u := usage("main", mainModel, prompt, cached)
+		u["purpose"], u["backend"], u["backend_kind"] = "main", "my-profile", kind
+		return u
+	}
+	s := newSession("v0.1.4", mainModel).
+		add(0, "message", user("go")).
+		add(4, "usage", withKind("vertex", 1000, 900)).
+		add(4, "message", calls(call("read_file", nil))).
+		add(5, "message", result("read_file", "x")).
+		add(15, "usage", withKind("openai", 2000, 0)).
+		add(15, "message", calls(call("read_file", nil))).
+		add(16, "message", result("read_file", "x")).
+		add(18, "usage", withKind("lmstudio", 3000, 0)).
+		add(18, "message", calls(call("read_file", nil))).
+		add(19, "message", result("read_file", "x")).
+		add(20, "usage", usage("main", mainModel, 4000, 0)). // no kind
+		add(20, "usage", map[string]any{"source": "risk", "model": sideModel, "prompt": 50, "backend_kind": "vertex"}).
+		add(21, "message", answer())
+	a := New("nagent", Options{})
+	a.Add(s.f)
+	rt := a.Result()
+	k := rt.MainCalls.ByBackendKind
+	if len(k) != len(backendKindOrder) {
+		t.Fatalf("by_backend_kind = %+v; want every row", k)
+	}
+	if v := row(t, k, "vertex"); v.Calls != 1 || v.HitCalls != 1 || v.WaitSecHit.Max != 4 {
+		t.Errorf("vertex = %+v; want 1 hit call that waited 4 s", v)
+	}
+	if o := row(t, k, "openai"); o.Calls != 1 || o.Prompt != 2000 || o.WaitSecMiss.Max != 10 {
+		t.Errorf("openai = %+v; want 1 miss of 2000 tokens that waited 10 s", o)
+	}
+	if row(t, k, Other).Calls != 1 || row(t, k, Unrecorded).Calls != 1 {
+		t.Errorf("other / unrecorded = %+v; want 1 each", k)
+	}
+	if total(k) != rt.MainCalls.Calls {
+		t.Errorf("by_backend_kind holds %d calls; main_calls %d", total(k), rt.MainCalls.Calls)
+	}
+	want := map[string]TokenBucket{
+		"vertex":   {Calls: 2, Prompt: 1050, Output: 10, Thoughts: 5, Cached: 900},
+		"openai":   {Calls: 1, Prompt: 2000, Output: 10, Thoughts: 5},
+		Other:      {Calls: 1, Prompt: 3000, Output: 10, Thoughts: 5},
+		Unrecorded: {Calls: 1, Prompt: 4000, Output: 10, Thoughts: 5},
+	}
+	if len(rt.TokensByBackendKind) != len(want) {
+		t.Errorf("tokens_by_backend_kind = %+v", rt.TokensByBackendKind)
+	}
+	for kk, w := range want {
+		if got := rt.TokensByBackendKind[kk]; got != w {
+			t.Errorf("tokens_by_backend_kind[%s] = %+v; want %+v", kk, got, w)
+		}
+	}
+
+	g := run(Options{}, s.f) // the same records read as gem-agent
+	if g.MainCalls.ByBackendKind != nil || g.TokensByBackendKind != nil || g.Uses != nil {
+		t.Errorf("gem-agent report carries nagent's items: %+v %+v %+v", g.MainCalls.ByBackendKind, g.TokensByBackendKind, g.Uses)
+	}
+}
+
+// The header's assignment counts per use: the kind of backend and the
+// model, through the same closed sets as everything else. A header from
+// before the assignment was recorded counts as unrecorded.
+func TestNagentUsesFromTheHeader(t *testing.T) {
+	use := func(purpose, kind, model string) transcript.Use {
+		return transcript.Use{Purpose: purpose, BackendKind: kind, Model: model}
+	}
+	local := newSession("v0.1.4", "google/gemma-4").add(0, "message", user("x"))
+	local.f.Header.Uses = []transcript.Use{
+		use("main", "openai", "google/gemma-4"),
+		use("risk", "vertex", sideModel),
+		use("summary", "vertex", sideModel),
+		use("librarian", "vertex", sideModel),
+	}
+	cloud := newSession("v0.1.4", mainModel).add(0, "message", user("x"))
+	cloud.f.Header.Uses = []transcript.Use{
+		use("main", "vertex", mainModel),
+		use("risk", "vertex", sideModel),
+		use("deploy", "azure", "/Users/someone/models/q.gguf"),
+	}
+	early := newSession("2e89134-dirty", "gemma").add(0, "message", user("x"))
+
+	a := New("nagent", Options{})
+	for _, f := range []transcript.File{local.f, cloud.f, early.f} {
+		a.Add(f)
+	}
+	u := a.Result().Uses
+	if m := u["main"]; !equal(m.ByKind, map[string]int{"openai": 1, "vertex": 1}) ||
+		!equal(m.Models, map[string]int{"google/gemma-4": 1, mainModel: 1}) {
+		t.Errorf("main = %+v", m)
+	}
+	if r := u["risk"]; !equal(r.ByKind, map[string]int{"vertex": 2}) || !equal(r.Models, map[string]int{sideModel: 2}) {
+		t.Errorf("risk = %+v", r)
+	}
+	if o := u[Other]; !equal(o.ByKind, map[string]int{Other: 1}) || !equal(o.Models, map[string]int{Other: 1}) {
+		t.Errorf("an unknown use, kind and a path for a model = %+v; want other", o)
+	}
+	if e := u[Unrecorded]; !equal(e.ByKind, map[string]int{Unrecorded: 1}) {
+		t.Errorf("a header with no assignment = %+v; want unrecorded", e)
+	}
+}
