@@ -167,7 +167,7 @@ func plantTranscripts(t *testing.T) string {
 			`{"purpose":"` + marker + `","backend":"` + marker + `","backend_kind":"` + marker + `","model":"gemini-x"}]}}`,
 		`{"ts":"2026-10-29T12:00:01Z","kind":"message","data":{"role":"user","content":"` + marker + `"}}`,
 		`{"ts":"2026-10-29T12:00:02Z","kind":"usage","data":{"source":"main","purpose":"main","backend":"` + marker + `-local","backend_kind":"openai","model":"` + marker + `@example.com","prompt":10,"output":1,"thoughts":0,"cached":0,"tool_prompt":0,"total":11}}`,
-		`{"ts":"2026-10-29T12:00:02.1Z","kind":"message","data":{"role":"assistant","tool_calls":[{"id":"n1","name":"write_file","args":{"path":"/Users/` + marker + `"}}]}}`,
+		`{"ts":"2026-10-29T12:00:02.1Z","kind":"message","data":{"role":"assistant","tool_calls":[{"id":"n1","name":"write_file","args_error":"arguments are not a JSON object: ` + marker + `"}]}}`,
 		`{"ts":"2026-10-29T12:00:02.2Z","kind":"tool_args_invalid","data":{"name":"write_file","reason":"` + marker + `","cut":true}}`,
 		`{"ts":"2026-10-29T12:00:02.3Z","kind":"message","data":{"role":"tool","tool_name":"write_file","tool_call_id":"n1","content":"` + marker + `"}}`,
 		`{"ts":"2026-10-29T12:00:03Z","kind":"model_retry","data":{"model":"gemini-x","source":"main","attempt":1,"max":5,"cause":"connection","status":0,"delay_ms":1000}}`,
@@ -218,7 +218,7 @@ func TestReportCounts(t *testing.T) {
 	if g.Transcripts != "found" || l.Transcripts != "found" || n.Transcripts != "found" {
 		t.Errorf("transcripts = %s, %s, %s; want found three times", g.Transcripts, l.Transcripts, n.Transcripts)
 	}
-	if n.Turns.Count != 1 || n.Sessions.Resumed != 1 || n.Tools.ArgsInvalid != 1 ||
+	if n.Turns.Count != 1 || n.Sessions.Resumed != 1 || n.Tools.ArgsInvalid != 1 || len(n.Shell.ByLane) != 0 ||
 		n.Retries.SessionsRecording != 1 || n.Retries.ByCause["connection"] != 1 ||
 		n.Anomalies.UnknownRecordKinds != 0 || n.Anomalies.UnmatchedDecisions != 0 {
 		t.Errorf("nagent = %+v (the resume and late-return notes are not turns; every nagent build records retries)", n)

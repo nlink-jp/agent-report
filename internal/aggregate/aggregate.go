@@ -289,6 +289,10 @@ type sessionState struct {
 type toolCall struct {
 	Name string          `json:"name"`
 	Args json.RawMessage `json:"args"`
+	// ArgsError is present when the model's arguments did not parse
+	// (lagent, nagent): the call has no args and was answered without
+	// running. Only its presence is read.
+	ArgsError json.RawMessage `json:"args_error"`
 }
 
 type message struct {
@@ -649,7 +653,9 @@ func (a *Aggregator) countCall(c toolCall) {
 	st := rt.Tools.Builtin[c.Name]
 	st.Calls++
 	rt.Tools.Builtin[c.Name] = st
-	if c.Name == "shell_exec" {
+	// A shell call whose arguments did not parse names no lane and did
+	// not run; tools.args_invalid counts it, the lanes do not.
+	if c.Name == "shell_exec" && len(c.ArgsError) == 0 {
 		rt.Shell.ByLane[shellLane(c.Args)]++
 	}
 }

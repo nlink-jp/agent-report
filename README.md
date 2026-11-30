@@ -85,7 +85,7 @@ zone). Then, per runtime:
 | `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend) |
 | `retries` | backoff retries of model calls by status, by kind of call and by model, the seconds of backoff, and how many of the sessions come from a build that records retries at all |
 | `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`; lagent from v0.34.2), MCP calls / servers / tools / elapsed / run seconds |
-| `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane), timeouts |
+| `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane; a call whose arguments did not parse is in no lane), timeouts |
 | `approvals` | auto-approve decisions by tier, approval-prompt decisions by source, seconds spent waiting for your answer at the prompt, hook denials |
 | `interventions` | round-limit and loop interventions |
 | `modes` | sessions that started with auto-approve or read-only (counted once per session, resumes included), mode changes |

@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   arguments did not parse without running it. The record was counted as an
   unknown record kind and the call entered `run_sec`; it is now a known kind,
   the call counts as not run, and `tools.args_invalid` counts such calls.
+  Such a call carries no arguments in the record, so a shell call among
+  them was counted in the `other` lane; it is now in no lane.
 - The default transcript location now follows `GEMAGENT_STATE_DIR` and
   `LAGENT_STATE_DIR`, the variables the runtimes move their state with. A
   user who had set one saw that runtime reported `missing`.
