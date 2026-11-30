@@ -51,8 +51,10 @@ agent-report version                  # --version と同じ
 | `--version` | | 版数を出す |
 
 記録の既定の場所は `~/.local/state/gem-agent/sessions` と
-`~/.local/state/lagent/sessions` です。既定の場所がないランタイムは `missing` と
-出します。`--sessions-dir` で指定した場所がないときはエラーになります。
+`~/.local/state/lagent/sessions` です。ランタイムの状態の置き場を環境変数
+（`GEMAGENT_STATE_DIR`・`LAGENT_STATE_DIR`）で移しているときは、ランタイム自身と
+同じく、その下の `sessions` を既定にします。`--sessions-dir` はそれより優先します。
+既定の場所がないランタイムは `missing` と出します。`--sessions-dir` で指定した場所がないときはエラーになります。
 
 終了コード: `0` 成功、`1` 実行時のエラー、`2` 使い方の誤り。
 

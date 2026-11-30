@@ -55,9 +55,11 @@ agent-report version                  # same as --version
 | `--version` | | Print the version |
 
 Default transcript locations: `~/.local/state/gem-agent/sessions` and
-`~/.local/state/lagent/sessions`. A runtime whose default location does not
-exist is reported as `missing`; a `--sessions-dir` that does not exist is an
-error.
+`~/.local/state/lagent/sessions`. When you moved a runtime's state with its
+variable (`GEMAGENT_STATE_DIR`, `LAGENT_STATE_DIR`), the default is `sessions`
+under it, as the runtime itself reads it; `--sessions-dir` still wins. A
+runtime whose default location does not exist is reported as `missing`; a
+`--sessions-dir` that does not exist is an error.
 
 Exit codes: `0` success, `1` runtime error, `2` usage error.
 

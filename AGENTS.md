@@ -38,6 +38,11 @@ scripts/         codesign / notarize / brew — vendored byte-identical
 - gem-agent: `~/.local/state/gem-agent/sessions/**/*.jsonl`
 - lagent: `~/.local/state/lagent/sessions/**/*.jsonl`
 
+When a runtime's state-root variable (`stateRootEnv` in `cmd/root.go`) is set
+and not empty, its transcripts are under `<cleaned value>/sessions` instead —
+the runtimes' own `statedir.Root`. Tests clear these variables (`setHome`) so
+they never read the machine's real transcripts.
+
 Both are JSONL with a `session` header record (`schema` 2) followed by
 records of the form `{"ts", "kind", "data"}`. lagent includes this format in
 its stability promise (lagent ADR-0023); gem-agent does not state whether it

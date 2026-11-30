@@ -158,7 +158,7 @@ func plantTranscripts(t *testing.T) string {
 }
 
 func TestNoTranscriptTextReachesTheOutput(t *testing.T) {
-	t.Setenv("HOME", plantTranscripts(t))
+	setHome(t, plantTranscripts(t))
 	for _, args := range [][]string{
 		{"--since", "all"},
 		{"--since", "all", "--json"},
@@ -176,7 +176,7 @@ func TestNoTranscriptTextReachesTheOutput(t *testing.T) {
 }
 
 func TestReportCounts(t *testing.T) {
-	t.Setenv("HOME", plantTranscripts(t))
+	setHome(t, plantTranscripts(t))
 	code, stdout, _ := runCLI("--since", "all", "--json")
 	if code != 0 {
 		t.Fatalf("exit %d", code)
@@ -206,7 +206,7 @@ func TestReportCounts(t *testing.T) {
 }
 
 func TestMissingRuntimeAndMissingSessionsDir(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	setHome(t, t.TempDir())
 	code, stdout, _ := runCLI("--runtime", "lagent", "--json")
 	if code != 0 || !strings.Contains(stdout, `"transcripts": "missing"`) {
 		t.Errorf("default location absent: exit %d\n%s", code, stdout)
@@ -218,7 +218,7 @@ func TestMissingRuntimeAndMissingSessionsDir(t *testing.T) {
 }
 
 func TestMCPNamesOnlyOnRequest(t *testing.T) {
-	t.Setenv("HOME", plantTranscripts(t))
+	setHome(t, plantTranscripts(t))
 	_, without, _ := runCLI("--since", "all")
 	_, with, _ := runCLI("--since", "all", "--mcp-names")
 	if strings.Contains(without, "whois-lookup") {
@@ -231,7 +231,7 @@ func TestMCPNamesOnlyOnRequest(t *testing.T) {
 
 func TestSessionsDirOverride(t *testing.T) {
 	home := plantTranscripts(t)
-	t.Setenv("HOME", t.TempDir()) // the default location is now empty
+	setHome(t, t.TempDir()) // the default location is now empty
 	dir := filepath.Join(home, ".local", "state", "gem-agent", "sessions")
 	code, stdout, _ := runCLI("--runtime", "gem-agent", "--sessions-dir", dir, "--since", "all", "--json")
 	if code != 0 {
@@ -247,7 +247,7 @@ func TestSessionsDirOverride(t *testing.T) {
 }
 
 func TestDefaultPeriodExcludesOldSessions(t *testing.T) {
-	t.Setenv("HOME", plantTranscripts(t))
+	setHome(t, plantTranscripts(t))
 	// fixedNow is 2026-10-30; the planted session is 2026-10-29.
 	var out bytes.Buffer
 	if code := run([]string{"--json"}, "v", fixedNow.AddDate(0, 2, 0), &out, &bytes.Buffer{}); code != 0 {
@@ -259,5 +259,44 @@ func TestDefaultPeriodExcludesOldSessions(t *testing.T) {
 	}
 	if rep.Runtimes[0].Sessions.Count != 0 {
 		t.Errorf("a session two months old was counted under the default 30 days")
+	}
+}
+
+// setHome points HOME at home and clears the runtimes' state-root
+// variables, so a test never reads the transcripts of the machine it runs on.
+func setHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	for _, v := range stateRootEnv {
+		t.Setenv(v, "")
+	}
+}
+
+func TestSessionsDirFollowsTheRuntimesVariable(t *testing.T) {
+	env := map[string]string{"LAGENT_STATE_DIR": "/srv/lagent/../lagent-state/"}
+	getenv := func(k string) string { return env[k] }
+	if got, want := sessionsDir("/h", "gem-agent", getenv), "/h/.local/state/gem-agent/sessions"; got != want {
+		t.Errorf("gem-agent = %q; want %q", got, want)
+	}
+	if got, want := sessionsDir("/h", "lagent", getenv), "/srv/lagent-state/sessions"; got != want {
+		t.Errorf("lagent = %q; want %q", got, want)
+	}
+	for rt, v := range stateRootEnv {
+		if v == "" {
+			t.Errorf("%s has no state-root variable", rt)
+		}
+	}
+}
+
+func TestStateRootVariableMovesTheDefaultLocation(t *testing.T) {
+	home := plantTranscripts(t)
+	setHome(t, t.TempDir()) // nothing at the default locations
+	t.Setenv("LAGENT_STATE_DIR", filepath.Join(home, ".local", "state", "lagent"))
+	code, stdout, stderr := runCLI("--runtime", "lagent", "--since", "all", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, `"transcripts": "found"`) || strings.Contains(stdout, home) {
+		t.Errorf("want the transcripts found under the variable's root, path not printed:\n%s", stdout)
 	}
 }

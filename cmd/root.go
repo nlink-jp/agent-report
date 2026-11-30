@@ -141,8 +141,20 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 	return t, nil
 }
 
-// sessionsDir is where a runtime keeps its transcripts.
-func sessionsDir(home, runtime string) string {
+// stateRootEnv names the variable each runtime moves its state root with
+// (their internal/statedir).
+var stateRootEnv = map[string]string{
+	"gem-agent": "GEMAGENT_STATE_DIR",
+	"lagent":    "LAGENT_STATE_DIR",
+}
+
+// sessionsDir is where a runtime keeps its transcripts, resolved the way
+// the runtime resolves it: its variable when set and not empty, cleaned,
+// else ~/.local/state/<runtime>; the transcripts are in "sessions" under it.
+func sessionsDir(home, runtime string, getenv func(string) string) string {
+	if root := getenv(stateRootEnv[runtime]); root != "" {
+		return filepath.Join(filepath.Clean(root), "sessions")
+	}
 	return filepath.Join(home, ".local", "state", runtime, "sessions")
 }
 
@@ -163,7 +175,7 @@ func report(opts Options, version string, now time.Time, home string, w io.Write
 	for _, rt := range opts.Runtimes {
 		dir := opts.SessionsDir
 		if dir == "" {
-			dir = sessionsDir(home, rt)
+			dir = sessionsDir(home, rt, os.Getenv)
 		}
 		r, err := collect(rt, dir, opts)
 		if err != nil {
