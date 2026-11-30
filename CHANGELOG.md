@@ -21,12 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   OpenAI-compatible server's unreported cache counts stay apart from
   Vertex's), and `uses` (per use, the sessions by kind of backend and by
   model). nagent's profile names, GCP project and location are never read.
-- `retries.by_cause` keeps `connection` (a dropped connection to an
-  OpenAI-compatible server) and `error` (a failure with no status) apart
-  from `other`.
+- `retries.by_cause` keeps `connection` (nagent: a dropped connection to an
+  OpenAI-compatible server) apart from `other`.
 
 ### Fixed
 
+- `retries.by_cause` counted gem-agent's `error` (a failed attempt with no
+  HTTP status, which nagent writes too) as `other`; it is now its own cause.
 - lagent from v0.34.2 writes `tool_args_invalid` when it answers a call whose
   arguments did not parse without running it. The record was counted as an
   unknown record kind and the call entered `run_sec`; it is now a known kind,

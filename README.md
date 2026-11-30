@@ -60,6 +60,10 @@ Default transcript locations: `~/.local/state/gem-agent/sessions`,
 you moved a runtime's state with its variable (`GEMAGENT_STATE_DIR`,
 `LAGENT_STATE_DIR`, `NAGENT_STATE_DIR`), the default is `sessions`
 under it, as the runtime itself reads it; `--sessions-dir` still wins. A
+relative value is read from the directory you run agent-report in, which
+may not be where the runtime ran. The runtimes use these variables to keep
+test runs apart, so in a shell where one is still set for a test, the
+report counts that test's sessions. A
 runtime whose default location does not exist is reported as `missing`; a
 `--sessions-dir` that does not exist is an error.
 
@@ -81,7 +85,7 @@ zone). Then, per runtime:
 | `tokens` | calls and tokens per call source (main loop, risk review, …) |
 | `tokens_by_model` | the same calls and tokens per model the runtime asked |
 | `tokens_by_backend_kind` | nagent only: the same calls and tokens per kind of backend (`vertex`, `openai`) |
-| `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read |
+| `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read. It is the assignment at the session's start: a session resumed with another one keeps it here, while `tokens_by_backend_kind` follows the calls. A session from a build that did not record its assignment counts under `unrecorded` |
 | `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend) |
 | `retries` | backoff retries of model calls by status, by kind of call and by model, the seconds of backoff, and how many of the sessions come from a build that records retries at all |
 | `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`: a call to a tool the model was offered; lagent records it from v0.34.2, nagent always, gem-agent never — see `not_recorded`), MCP calls / servers / tools / elapsed / run seconds |

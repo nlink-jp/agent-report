@@ -91,10 +91,13 @@ whether they do, and gem-usage-lens is their other consumer.
   none. A decision naming any other call is counted as
   `anomalies.unmatched_decisions` and changes nothing — if that count rises,
   the order changed and the run times are no longer trustworthy.
-  `ceiling_refused` also marks a call as not run. Refusals that leave no
-  record — gem-agent's loop-guard skip, an interruption before execution,
-  invalid arguments, a call to an unknown name — enter `run_sec` at almost
-  zero; that residue is accepted. One-shot runs deny at the gate without
+  `ceiling_refused` and `tool_args_invalid` also mark a call as not run.
+  Refusals that leave no record — gem-agent's loop-guard skip, an
+  interruption before execution, a call to an unknown name, and invalid
+  arguments in gem-agent and in lagent before v0.34.2 — enter `run_sec` at
+  almost zero; that residue is accepted. A call whose arguments did not
+  parse carries `args_error` and no `args` in the message; only the key's
+  presence is read (its shell lane is not counted). One-shot runs deny at the gate without
   asking and record `source: operator`, so `operator_wait_sec` holds
   near-zero samples from them (launch mode is not recorded).
 - **Undeclared shell lanes**: both runtimes' `ParseLane` reads a missing or
