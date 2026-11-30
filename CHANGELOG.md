@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-11-30
 
 ### Added
 
@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `make package` runs `make vuln` (`govulncheck ./...`) first and stops on a
   finding, so a release cannot be built past one. The target existed; nothing
   ran it on the way to a release.
+- The home directory is needed only for a default location that no
+  state-root variable moved, and `--help` names those variables.
 
 ## [0.3.0] - 2026-11-14
 
