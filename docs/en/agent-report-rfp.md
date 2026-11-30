@@ -5,14 +5,14 @@
 
 ## 1. Problem Statement
 
-When a third party who uses gem-agent or lagent reports a defect or asks for an improvement, the maintainer has no way to learn the scale of that person's environment (tool count, context size, session length) or how they use the runtime. Their session transcripts hold business data, so they cannot be handed over as they are. agent-report reads the local transcripts and produces a fixed set of numbers that the person can inspect before attaching them to a report. The main users are external users of both runtimes; the maintainer also uses it to re-measure their own usage.
+When a third party who uses gem-agent, lagent or nagent (the runtime that unites the two) reports a defect or asks for an improvement, the maintainer has no way to learn the scale of that person's environment (tool count, context size, session length) or how they use the runtime. Their session transcripts hold business data, so they cannot be handed over as they are. agent-report reads the local transcripts and produces a fixed set of numbers that the person can inspect before attaching them to a report. The main users are external users of both runtimes; the maintainer also uses it to re-measure their own usage.
 
 ## 2. Functional Specification
 
 ### Commands / API Surface
 
 ```
-agent-report [--runtime gem-agent|lagent|all] [--since <period>] [--json]
+agent-report [--runtime gem-agent|lagent|nagent|all] [--since <period>] [--json]
              [--mcp-names] [--sessions-dir <path>]
 ```
 
@@ -28,6 +28,9 @@ Default transcript locations:
 
 - gem-agent: `~/.local/state/gem-agent/sessions`
 - lagent: `~/.local/state/lagent/sessions`
+- nagent: `~/.local/state/nagent/sessions`
+
+Each runtime moves its state root with an environment variable (`GEMAGENT_STATE_DIR`, `LAGENT_STATE_DIR`, `NAGENT_STATE_DIR`); when one is set, the default location is `sessions` under it, the way the runtime itself resolves it. `--sessions-dir` still wins.
 
 ### Input / Output
 
@@ -47,8 +50,10 @@ Default transcript locations:
   - Approval decisions (operator / auto, approved / denied, tier)
   - Round-limit interventions, mode changes
   - MCP calls, server count, tool count
+  - Calls refused because their arguments were not valid (lagent and nagent)
   - Count of unknown record kinds and unreadable lines
-- **Never emitted**: any free text in a transcript — conversation, commands, paths, declared purposes, notices, error messages. Built-in tool names are matched against one known list covering both runtimes; anything else counts as "other". MCP names appear only with `--mcp-names`.
+  - nagent only: calls and tokens by backend kind (`vertex` / `openai`), the main loop's model calls by backend kind, and, per use (main, risk, summary, librarian), how many sessions assigned it to each backend kind and which models
+- **Never emitted**: any free text in a transcript — conversation, commands, paths, declared purposes, notices, error messages, and nagent's profile names (`backend`), GCP project and location. Built-in tool names are matched against one known list covering both runtimes; anything else counts as "other". MCP names appear only with `--mcp-names`.
 - **Facts the transcripts do not hold**: how a run was launched (`-p`, `--auto`, `--allow`, …) is not recorded by the runtimes, so the report says "not recorded".
 
 ### Configuration
@@ -67,6 +72,7 @@ None. Go standard library only; no network access.
 - **Fixed numeric items only**: rules about what to redact grow without end. Limiting the output to numbers and known names from the start removes the need for such rules.
 - **Separate from gem-usage-lens**: gem-usage-lens shows one's own spending; agent-report is what a third party attaches to a report — different users, different purpose. Transcript reading is reimplemented rather than shared as a library, so neither tool forces the other into a release.
 - **Tolerant of format drift**: check the header schema; count and skip unknown record kinds; keep one known built-in tool list for both runtimes (their declared names overlap almost entirely; a separate list per runtime would only move a name the other runtime declares from built-in to unknown).
+- **nagent is a runtime of its own**: it unites gem-agent and lagent and writes the same transcript format, but its versions are its own series and it records shell lanes and retries from its first release, so it is reported as a third runtime rather than folded into either. Its profile names are chosen by the user and cannot be narrowed to a closed set or a safe pattern, so only the backend kind is read.
 - **Out of scope**: sending and a receiving server, changes to the runtimes, Claude Code transcripts, cost calculation (gem-usage-lens's job), GUI, free-text output, reading configuration files (revisited in Phase 2 only if a need shows).
 
 ## 4. Development Plan
@@ -83,6 +89,7 @@ None. Go standard library only; no network access.
 - Configuration reading, with defined items, only if using the Phase 1 output in real reports shows a need
 - Execution time apart from approval waits, the operator's wait at the prompt, and the kinds of responses with several calls (added 2026-11-03; see the Discussion Log)
 - The main loop's model calls one at a time, tokens per model, and retries (added 2026-11-13; see the Discussion Log)
+- nagent, the runtimes' state-root variables, and refused calls with invalid arguments (added 2026-11-30; see the Discussion Log)
 
 ### Phase 3: Release
 
@@ -106,8 +113,8 @@ Reason: util-series already holds the lens tools that read and aggregate local d
 
 No external services. Two constraints:
 
-- **Transcript format**: lagent includes its transcript and usage-record formats in its stability promise (lagent ADR-0023). gem-agent does not state whether its transcript format is part of its promise. agent-report becomes the second consumer after gem-usage-lens; whether to make the format a promise is gem-agent's decision, requested by issue if needed.
-- **darwin/arm64 only**: both runtimes are macOS-only, so the tool matches them. This is an exception to the util-series standard of four targets and is recorded in the series CLAUDE.md at integration.
+- **Transcript format**: lagent includes its transcript and usage-record formats in its stability promise (lagent ADR-0023). gem-agent does not state whether its transcript format is part of its promise. agent-report becomes the second consumer after gem-usage-lens; whether to make the format a promise is gem-agent's decision, requested by issue if needed. nagent does not state it either; the same applies.
+- **darwin/arm64 only**: the runtimes are macOS-only, so the tool matches them. This is an exception to the util-series standard of four targets and is recorded in the series CLAUDE.md at integration.
 
 ---
 
@@ -130,3 +137,4 @@ No external services. Two constraints:
 - **Model time, cache and retries (2026-11-13)**: the maintainer asked where gem-agent's time and cost go. A count by hand over the maintainer's own transcripts (30 days, 5 sessions outside test directories, 215 main-loop calls, almost all on one model) put 88% of the list-price cost in prompt tokens that were not served from the cache, and showed the share of cache hits falling as the time between calls grew. That is one account and one month: it says what is worth counting, not what holds elsewhere. The maintainer's use is small beside the third party's, so the count has to be something a third party can run. Added to schema 1: `tokens_by_model`, `main_calls` (the wait of each call, the time lost to retries, and tables by prompt size, after a reset, and by time since the call before) and `retries`. Everything but `retries` reads records the runtimes have written all along, so it works on transcripts that already exist.
 - **The retry record and the rule against changing the runtimes (2026-11-13)**: the order of events, because the rule is at stake. In the same investigation, on the same day, the maintainer — who maintains both projects — first decided that gem-agent should write a `model_retry` record (gem-agent ADR-0116: its transcripts could not tell a wait on a rate limit from a slow answer, and two of its modes show no retry at all), and then asked for this tool to count it. The gem-agent change was made in gem-agent under its own decision record and ships in its release after v0.101.0; this tool reads the record, asks lagent for nothing and reports "not recorded" there. This tool's `retries` item is of no use until that gem-agent release exists, so this tool's release follows it. The two decisions were minutes apart and answer one question; whether that keeps the rule or bends it is the maintainer's to say, and it is written here as it happened rather than argued either way. **Ruling (2026-11-14):** the maintainer, given this account, judged that there is no conflict with the rule. Of the record, only the HTTP status (an enumerated value), the kind of call (the usage record's closed set) and the model (the model pattern) are read out.
 - **Independent verification of the addition (2026-11-14)**: one subagent on this tool and one on the gem-agent record, each told to look for what is wrong. On this tool: a recount by an independent script matched every row on 2,383 gem-agent and 1,298 lagent main-loop calls, so the code did what the documents defined; the findings were about the definitions. Adopted: (1) the table "by gap" measured to the call's own end, so a slow call sorted itself into a late row — 139 of 199 calls changed row when measured to the call's start — and the documents read its rows as cache idle time; it is replaced by two tables measured to the call's start, `by_idle` and `by_prefix_age`, and the README now says the tables show how hits and misses fall and not why; (2) the wait held the operator's time at the round-limit dialog, so `round_intervention` now moves the start; (3) a session resumed by a newer build was judged by its first header, so the resume record's version and the presence of a retry record now count; (4) a retry was matched to a main call by model name, which is every call's name when no slot is set, so it is matched by the record's source instead; (5) lagent writes a cached count of 0 when the server reports none (919 of 1,298 calls on models that never reported one), now said in `not_recorded`; (6) 12 of 26 mutants of the first tests survived, because two start-movers shared a timestamp in the fixtures; the fixtures were rewritten and 13 of 13 mutants are now killed. Accepted as limits and written in the README: tool-list changes that leave no record, reload records written when nothing changed, and a call that gave up after its last attempt being absent from `main_calls`.
+- **nagent (2026-11-30)**: nagent v0.1.4 lists, among its dependencies, that gem-usage-lens and agent-report learn to read its transcripts (each repository's own work; nagent RFP §4). Checked against nagent's writer (`internal/session/session.go`, design §6.3), the record kinds and fields of all three runtimes extracted mechanically from their sources (gem-agent v0.110.5, lagent v0.34.4, nagent v0.1.4), and 15 real nagent sessions. The same as gem-agent: the header and record shape, `usage`, the decision records, `model_retry`, messages and the order of results, the built-in tool names and the read-only list, the shell marker and lane parsing. Different: the versions are a series of their own, so read as gem-agent the version checks failed (no session counted as recording retries, an undeclared shell lane not taken as a read); the resume note and late-return note open with `nagent:`; the OpenAI-compatible backend writes a cached count of 0 when the server reports none, as lagent does, so in nagent's report two meanings of 0 would mix with the Vertex calls; retries add the causes `connection` and `error`. Added at the user's decision: `--runtime nagent`; `tokens_by_backend_kind`, `main_calls.by_backend_kind` and `uses` for nagent; profile names are never read. Found while checking and fixed in the same work: lagent from v0.34.2 writes `tool_args_invalid`, which this tool counted as an unknown record kind and whose call it did not mark as not run; and the runtimes' state-root variables were not read, so a user who set one saw the transcripts reported missing. At the user's decision, the refused calls are counted (`tools.args_invalid`) and the variables are read.
