@@ -81,11 +81,9 @@ func run(args []string, version string, now time.Time, stdout, stderr io.Writer)
 	opts.JSON = *asJSON
 	opts.MCPNames = *mcpNames
 
-	home, err := os.UserHomeDir()
-	if err != nil && opts.SessionsDir == "" {
-		fmt.Fprintf(stderr, "error: cannot find the home directory: %v\n", err)
-		return 1
-	}
+	// The home directory is needed only for a default location that no
+	// variable moved; report says so when it is.
+	home, _ := os.UserHomeDir()
 	if err := report(opts, version, now, home, stdout); err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -152,9 +150,13 @@ var stateRootEnv = map[string]string{
 // sessionsDir is where a runtime keeps its transcripts, resolved the way
 // the runtime resolves it: its variable when set and not empty, cleaned,
 // else ~/.local/state/<runtime>; the transcripts are in "sessions" under it.
+// It is "" when that needs the home directory and home is "".
 func sessionsDir(home, runtime string, getenv func(string) string) string {
 	if root := getenv(stateRootEnv[runtime]); root != "" {
 		return filepath.Join(filepath.Clean(root), "sessions")
+	}
+	if home == "" {
+		return ""
 	}
 	return filepath.Join(home, ".local", "state", runtime, "sessions")
 }
@@ -177,6 +179,9 @@ func report(opts Options, version string, now time.Time, home string, w io.Write
 		dir := opts.SessionsDir
 		if dir == "" {
 			dir = sessionsDir(home, rt, os.Getenv)
+			if dir == "" {
+				return errors.New("cannot find the home directory")
+			}
 		}
 		r, err := collect(rt, dir, opts)
 		if err != nil {

@@ -319,6 +319,12 @@ func TestSessionsDirFollowsTheRuntimesVariable(t *testing.T) {
 	if got, want := sessionsDir("/h", "lagent", getenv), "/srv/lagent-state/sessions"; got != want {
 		t.Errorf("lagent = %q; want %q", got, want)
 	}
+	if got := sessionsDir("", "gem-agent", getenv); got != "" {
+		t.Errorf("no home and no variable = %q; want \"\"", got)
+	}
+	if got := sessionsDir("", "lagent", getenv); got != "/srv/lagent-state/sessions" {
+		t.Errorf("no home but the variable = %q", got)
+	}
 	for rt, v := range stateRootEnv {
 		if v == "" {
 			t.Errorf("%s has no state-root variable", rt)
