@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A call whose arguments did not parse no longer makes its response
+  `other` in `multi_call_by_kind`: it ran nothing and counts as a read.
+- `not_recorded.calls_without_usage` (lagent, nagent): a model call whose
+  OpenAI-compatible server reported no token counts leaves no usage record.
 - `retries.by_cause` counted gem-agent's `error` (a failed attempt with no
   HTTP status, which nagent writes too) as `other`; it is now its own cause.
 - lagent from v0.34.2 writes `tool_args_invalid` when it answers a call whose

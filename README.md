@@ -130,9 +130,10 @@ recorded, those denials sit in `operator_wait_sec` as waits of almost
 nothing.
 
 `multi_call_by_kind` sorts the responses with several calls into
-`read_only` (built-in tools both runtimes mark as changing nothing, and
+`read_only` (built-in tools the runtimes mark as changing nothing,
 read-lane shell calls — including a shell call that names no lane, which
-runs in the read lane), `with_mcp_or_web` (those plus MCP, `web_fetch` or
+runs in the read lane — and calls whose arguments did not parse, which ran
+nothing), `with_mcp_or_web` (those plus MCP, `web_fetch` or
 `web_search` calls) and `other`. For each kind, `sequential_sec` adds up the
 run seconds of every call and `if_parallel_sec` adds up only each response's
 longest call — what the calls would have taken had they run at once,
@@ -179,6 +180,13 @@ reload records whether or not anything changed; and lagent writes a cached
 count of 0 both when nothing was cached and when the server reported no
 count, so a lagent "miss" may be a call whose cache use is unknown; nagent
 does the same on an OpenAI-compatible backend.
+
+lagent and nagent write no usage record at all for a model call whose
+OpenAI-compatible server reported no token counts, so such calls are absent
+from `tokens` and `main_calls`; `not_recorded.calls_without_usage` says so.
+nagent's own items (`tokens_by_backend_kind`, `uses`,
+`main_calls.by_backend_kind`) are printed even when empty, and left out of
+the other runtimes' reports.
 
 `retry_sec_total` is the part of `wait_sec_total` spent before the attempt
 that answered began — the refused attempts and the backoff after each.

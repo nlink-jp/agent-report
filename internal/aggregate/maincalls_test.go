@@ -437,6 +437,14 @@ func TestNotRecordedIsSaidPerRuntime(t *testing.T) {
 		}
 	}
 	n := NotRecorded("nagent")
+	for _, rt := range []string{"lagent", "nagent"} {
+		if _, ok := NotRecorded(rt)["calls_without_usage"]; !ok {
+			t.Errorf("%s's report does not say a call without token counts leaves no usage record", rt)
+		}
+	}
+	if _, ok := NotRecorded("gem-agent")["calls_without_usage"]; ok {
+		t.Error("gem-agent's report claims calls_without_usage")
+	}
 	if _, ok := n["cache_misses"]; !ok {
 		t.Error("nagent's report does not explain cache_misses (its OpenAI-compatible backend)")
 	}
@@ -555,8 +563,8 @@ func TestNagentSortsCallsAndTokensByBackendKind(t *testing.T) {
 	a.Add(s.f)
 	rt := a.Result()
 	k := rt.MainCalls.ByBackendKind
-	if len(k) != len(backendKindOrder) {
-		t.Fatalf("by_backend_kind = %+v; want every row", k)
+	if len(k) != 4 || k[0].Bucket != "vertex" || k[1].Bucket != "openai" || k[2].Bucket != Unrecorded || k[3].Bucket != Other {
+		t.Fatalf("by_backend_kind = %+v; want vertex, openai, unrecorded, other in that order", k)
 	}
 	if v := row(t, k, "vertex"); v.Calls != 1 || v.HitCalls != 1 || v.WaitSecHit.Max != 4 {
 		t.Errorf("vertex = %+v; want 1 hit call that waited 4 s", v)

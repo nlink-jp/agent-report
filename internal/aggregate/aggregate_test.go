@@ -649,3 +649,19 @@ func TestRuntimeNotesOfNagentStartNoTurn(t *testing.T) {
 		t.Errorf("turns = %d; want 1 (the resume note and the late-return note are the runtime's)", rt.Turns.Count)
 	}
 }
+
+// A call whose arguments did not parse ran nothing, so it does not make a
+// response of reads into "other".
+func TestBrokenCallDoesNotWidenItsResponse(t *testing.T) {
+	s := newSession("v0.34.2", "m").
+		add(0, "message", user("go")).
+		add(1, "message", calls(call("read_file", nil), map[string]any{"name": "shell_exec", "args_error": "arguments are not a JSON object"})).
+		add(2, "message", result("read_file", "x")).
+		add(3, "tool_args_invalid", map[string]any{"name": "shell_exec", "reason": "r"}).
+		add(3.1, "message", result("shell_exec", "error"))
+	rt := run(Options{}, s.f)
+	if g, ok := rt.Tools.MultiCallByKind[groupReadOnly]; !ok || g.Calls != 2 {
+		t.Errorf("multi_call_by_kind = %+v; want one read_only response of 2 calls", rt.Tools.MultiCallByKind)
+	}
+}
+

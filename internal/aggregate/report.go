@@ -38,9 +38,12 @@ type Runtime struct {
 	Tokens        map[string]TokenBucket `json:"tokens"` // per call source
 	TokensByModel map[string]TokenBucket `json:"tokens_by_model"`
 	// nagent only: the same calls by the kind of backend that served
-	// them, and the assignment each session started with.
-	TokensByBackendKind map[string]TokenBucket `json:"tokens_by_backend_kind,omitempty"`
-	Uses                map[string]Use         `json:"uses,omitempty"`
+	// them, and the assignment each session started with. omitzero leaves
+	// out only a nil map (the other runtimes); nagent's are never nil, so
+	// they print even when empty, and a reader can tell "none" from an
+	// older agent-report that had no such item.
+	TokensByBackendKind map[string]TokenBucket `json:"tokens_by_backend_kind,omitzero"`
+	Uses                map[string]Use         `json:"uses,omitzero"`
 	MainCalls           MainCalls              `json:"main_calls"`
 	Retries             Retries                `json:"retries"`
 	Tools               Tools                  `json:"tools"`
@@ -135,7 +138,7 @@ type MainCalls struct {
 	AfterReset     []CallCell `json:"after_reset"`
 	ByIdle         []CallCell `json:"by_idle"`
 	ByPrefixAge    []CallCell `json:"by_prefix_age"`
-	ByBackendKind  []CallCell `json:"by_backend_kind,omitempty"`
+	ByBackendKind  []CallCell `json:"by_backend_kind,omitzero"`
 }
 
 // CallCell is one row of a MainCalls table. Bucket is one of a fixed

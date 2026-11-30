@@ -118,9 +118,10 @@ agent-report version                  # --version と同じ
 あなたの回答として記録します。起動の仕方は記録されないので、その拒否は
 `operator_wait_sec` にほぼ 0 秒の待ちとして入ります。
 
-`multi_call_by_kind` は複数の呼び出しを含む応答を、`read_only`（両ランタイムが
+`multi_call_by_kind` は複数の呼び出しを含む応答を、`read_only`（ランタイムが
 何も変えないと定めた組み込みツールと、read レーンのシェル実行。レーンを指定しない
-シェル実行も read レーンで動くのでここに入ります）、
+シェル実行も read レーンで動くのでここに入ります。引数が読めなかった呼び出しも、
+何も実行していないのでここに入ります）、
 `with_mcp_or_web`（それらに MCP・`web_fetch`・`web_search` の呼び出しが加わるもの）、
 `other` に分けます。種類ごとに、`sequential_sec` は全呼び出しの実行秒数の合計、
 `if_parallel_sec` は応答ごとに最も長い呼び出しだけを足したもので、同時に実行して
@@ -164,6 +165,12 @@ agent-report version                  # --version と同じ
 書きます。lagent は、何もキャッシュされなかったときも、サーバーが件数を
 返さなかったときも、キャッシュ数を 0 と書くので、lagent の「外れ」はキャッシュの
 利用が分からない呼び出しかもしれません。nagent も OpenAI 互換の backend では同じです。
+
+lagent と nagent は、OpenAI 互換のサーバーがトークン数を返さなかったモデル呼び出しには
+usage レコードを書かないので、その呼び出しは `tokens` にも `main_calls` にも入りません。
+`not_recorded.calls_without_usage` がそのことを伝えます。nagent だけの項目
+（`tokens_by_backend_kind`・`uses`・`main_calls.by_backend_kind`）は、空でも出し、
+ほかのランタイムの報告には出しません。
 
 `retry_sec_total` は、`wait_sec_total` のうち、応答した試行が始まるまでに使った
 時間 — 断られた試行と、そのたびのバックオフ — です。

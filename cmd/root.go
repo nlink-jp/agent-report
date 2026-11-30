@@ -250,5 +250,9 @@ Flags:
   --sessions-dir <path>            read transcripts from this directory
                                    (single --runtime only)
   --version                        print the version and exit
+
+Transcripts are read from ~/.local/state/<runtime>/sessions, or from
+sessions under GEMAGENT_STATE_DIR, LAGENT_STATE_DIR or NAGENT_STATE_DIR
+when the runtime's variable is set.
 `)
 }

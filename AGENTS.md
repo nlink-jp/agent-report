@@ -141,7 +141,8 @@ whether they do, and gem-usage-lens is their other consumer.
   and is never decoded (`transcript.Header` and the usage struct leave it
   out); nor are the header's `project` and `location`. The three nagent
   items are nil for the other runtimes and left out of their reports
-  (`byNagent`, `omitempty`); the leak test plants the marker in all of
+  (`byNagent`, `omitzero` — not `omitempty`, which would also drop nagent's
+  empty maps); the leak test plants the marker in all of
   these fields of a nagent transcript.
 - **Retries**: gem-agent writes `model_retry` from v0.102.0 (its ADR-0116)
   — `retryEra`; lagent writes none; nagent always does. A session can hold one if its header,

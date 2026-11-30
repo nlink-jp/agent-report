@@ -123,15 +123,24 @@ func NotRecorded(runtime string) map[string]string {
 	switch runtime {
 	case "lagent":
 		m["args_invalid_in_older_sessions"] = "lagent before v0.34.2 ran a call whose arguments did not parse on empty arguments and wrote no record of it"
+		m["calls_without_usage"] = callsWithoutUsage("lagent")
 		m["retries"] = "lagent does not write a record when a model call is retried"
 		m["cache_misses"] = "lagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss in main_calls may be a call whose cache use is unknown"
 	case "nagent":
+		m["calls_without_usage"] = callsWithoutUsage("nagent")
 		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown; main_calls.by_backend_kind keeps those calls apart"
 	default:
 		m["args_invalid"] = "gem-agent receives the model's arguments already parsed and writes no record of refusing a call for them, so args_invalid stays 0"
 		m["retries_in_older_sessions"] = "gem-agent before v0.102.0 wrote no record of a retry; retries.sessions_recording counts the sessions that could hold one"
 	}
 	return m
+}
+
+// callsWithoutUsage is the note for the runtimes that talk to
+// OpenAI-compatible servers: a server that reports no token counts leaves
+// no usage record at all.
+func callsWithoutUsage(runtime string) string {
+	return runtime + " writes no usage record for a model call whose server reported no token counts (an OpenAI-compatible server that ignores include_usage), so such calls are missing from tokens and main_calls"
 }
 
 // Options steer what is counted.
@@ -664,6 +673,11 @@ func (a *Aggregator) countCall(c toolCall) {
 
 // callKind sorts one call for CallGroup.
 func callKind(c toolCall, laneDefaultRead bool) string {
+	// A call whose arguments did not parse was answered without running,
+	// so it changes nothing and does not widen its response's kind.
+	if len(c.ArgsError) > 0 {
+		return groupReadOnly
+	}
 	if _, ok := mcpServer(c.Name); ok {
 		return groupMCPOrWeb
 	}

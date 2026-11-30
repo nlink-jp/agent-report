@@ -344,3 +344,48 @@ func TestStateRootVariableMovesTheDefaultLocation(t *testing.T) {
 		t.Errorf("want the transcripts found under the variable's root, path not printed:\n%s", stdout)
 	}
 }
+
+// nagent's own items print even when there is nothing to count, so a
+// reader can tell "none" from a report that has no such item; the other
+// runtimes' reports leave them out.
+func TestNagentItemsPrintWhenEmpty(t *testing.T) {
+	setHome(t, t.TempDir())
+	code, stdout, _ := runCLI("--json")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var raw struct {
+		Runtimes []map[string]json.RawMessage `json:"runtimes"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range raw.Runtimes {
+		var name string
+		_ = json.Unmarshal(r["name"], &name)
+		_, tok := r["tokens_by_backend_kind"]
+		_, uses := r["uses"]
+		var mc map[string]json.RawMessage
+		_ = json.Unmarshal(r["main_calls"], &mc)
+		_, byKind := mc["by_backend_kind"]
+		want := name == "nagent"
+		if tok != want || uses != want || byKind != want {
+			t.Errorf("%s: tokens_by_backend_kind %v, uses %v, main_calls.by_backend_kind %v; want %v", name, tok, uses, byKind, want)
+		}
+	}
+}
+
+// Without a home directory, a default location no variable moved cannot
+// be found: that is an error, not a runtime reported missing.
+func TestNoHomeAndNoVariableIsAnError(t *testing.T) {
+	setHome(t, t.TempDir())
+	opts := Options{Runtimes: []string{"gem-agent"}}
+	if err := report(opts, "v", fixedNow, "", &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "home directory") {
+		t.Errorf("err = %v; want the home directory named", err)
+	}
+	t.Setenv("GEMAGENT_STATE_DIR", t.TempDir())
+	if err := report(opts, "v", fixedNow, "", &bytes.Buffer{}); err != nil {
+		t.Errorf("with the variable set: err = %v; want none", err)
+	}
+}
+
