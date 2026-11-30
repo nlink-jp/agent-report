@@ -1,6 +1,6 @@
-// Package transcript reads gem-agent and lagent session transcripts.
+// Package transcript reads gem-agent, lagent and nagent session transcripts.
 //
-// Both runtimes write the same JSONL shape: a "session" header record
+// The runtimes write the same JSONL shape: a "session" header record
 // first, then records of the form {"ts", "kind", "data"}. This package
 // only reads; it never writes, moves or deletes a transcript.
 package transcript

@@ -23,7 +23,7 @@ import (
 )
 
 // Runtimes the tool reads, in report order.
-var runtimes = []string{"gem-agent", "lagent"}
+var runtimes = []string{"gem-agent", "lagent", "nagent"}
 
 // Options is the validated command line.
 type Options struct {
@@ -50,7 +50,7 @@ func run(args []string, version string, now time.Time, stdout, stderr io.Writer)
 	fs := flag.NewFlagSet("agent-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { usage(fs.Output()) }
-	runtime := fs.String("runtime", "all", "gem-agent, lagent, or all")
+	runtime := fs.String("runtime", "all", "gem-agent, lagent, nagent, or all")
 	since := fs.String("since", "30d", "period: <n>d, YYYY-MM-DD, or all")
 	asJSON := fs.Bool("json", false, "emit JSON instead of the table")
 	mcpNames := fs.Bool("mcp-names", false, "include call counts per MCP server name")
@@ -99,13 +99,13 @@ func buildOptions(runtime, since, sessionsDir string, now time.Time) (Options, e
 	switch runtime {
 	case "all":
 		opts.Runtimes = append([]string(nil), runtimes...)
-	case "gem-agent", "lagent":
+	case "gem-agent", "lagent", "nagent":
 		opts.Runtimes = []string{runtime}
 	default:
-		return Options{}, fmt.Errorf("--runtime must be gem-agent, lagent, or all (got %q)", runtime)
+		return Options{}, fmt.Errorf("--runtime must be gem-agent, lagent, nagent, or all (got %q)", runtime)
 	}
 	if sessionsDir != "" && len(opts.Runtimes) != 1 {
-		return Options{}, errors.New("--sessions-dir needs a single --runtime (gem-agent or lagent)")
+		return Options{}, errors.New("--sessions-dir needs a single --runtime (gem-agent, lagent or nagent)")
 	}
 	opts.SessionsDir = sessionsDir
 
@@ -146,6 +146,7 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 var stateRootEnv = map[string]string{
 	"gem-agent": "GEMAGENT_STATE_DIR",
 	"lagent":    "LAGENT_STATE_DIR",
+	"nagent":    "NAGENT_STATE_DIR",
 }
 
 // sessionsDir is where a runtime keeps its transcripts, resolved the way
@@ -225,7 +226,7 @@ func versionLine(version string) string {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `agent-report — a usage summary of gem-agent and lagent sessions to attach to a report
+	fmt.Fprint(w, `agent-report — a usage summary of gem-agent, lagent and nagent sessions to attach to a report
 
 Reads the session transcripts on this machine and prints fixed numeric items
 only: no conversation, command, path or other free text leaves the transcripts.
@@ -236,7 +237,8 @@ Usage:
   agent-report version
 
 Flags:
-  --runtime gem-agent|lagent|all   runtime to report on (default all)
+  --runtime gem-agent|lagent|nagent|all
+                                   runtime to report on (default all)
   --since <n>d|YYYY-MM-DD|all      period to count (default 30d)
   --json                           emit JSON instead of the table
   --mcp-names                      include call counts per MCP server name

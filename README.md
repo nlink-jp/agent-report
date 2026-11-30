@@ -1,14 +1,15 @@
 # agent-report
 
-A usage summary of [gem-agent](https://github.com/nlink-jp/gem-agent) and
-[lagent](https://github.com/nlink-jp/lagent) sessions, made on your own
+A usage summary of [gem-agent](https://github.com/nlink-jp/gem-agent),
+[lagent](https://github.com/nlink-jp/lagent) and
+[nagent](https://github.com/nlink-jp/nagent) sessions, made on your own
 machine for you to attach to a report.
 
 [日本語版 README](README.ja.md)
 
 ## Why
 
-When you report a problem with gem-agent or lagent, the maintainer cannot see
+When you report a problem with gem-agent, lagent or nagent, the maintainer cannot see
 how large your setup is or how you use it — and your session transcripts hold
 your own work, so you cannot simply send them. agent-report reads those
 transcripts and prints a fixed set of numbers: session counts, rounds per turn,
@@ -39,7 +40,7 @@ signed and Apple-notarized.
 ## Usage
 
 ```sh
-agent-report                          # both runtimes, last 30 days, as a table
+agent-report                          # all three runtimes, last 30 days, as a table
 agent-report --runtime lagent --since all
 agent-report --json > report.json     # the same items as JSON
 agent-report version                  # same as --version
@@ -47,16 +48,17 @@ agent-report version                  # same as --version
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--runtime gem-agent\|lagent\|all` | `all` | Runtime to report on |
+| `--runtime gem-agent\|lagent\|nagent\|all` | `all` | Runtime to report on |
 | `--since <n>d\|YYYY-MM-DD\|all` | `30d` | Period to count (a date is midnight in your local time) |
 | `--json` | off | Emit JSON instead of the table |
 | `--mcp-names` | off | Include call counts per MCP server name |
 | `--sessions-dir <path>` | each runtime's default | Read transcripts from another directory (single `--runtime` only) |
 | `--version` | | Print the version |
 
-Default transcript locations: `~/.local/state/gem-agent/sessions` and
-`~/.local/state/lagent/sessions`. When you moved a runtime's state with its
-variable (`GEMAGENT_STATE_DIR`, `LAGENT_STATE_DIR`), the default is `sessions`
+Default transcript locations: `~/.local/state/gem-agent/sessions`,
+`~/.local/state/lagent/sessions` and `~/.local/state/nagent/sessions`. When
+you moved a runtime's state with its variable (`GEMAGENT_STATE_DIR`,
+`LAGENT_STATE_DIR`, `NAGENT_STATE_DIR`), the default is `sessions`
 under it, as the runtime itself reads it; `--sessions-dir` still wins. A
 runtime whose default location does not exist is reported as `missing`; a
 `--sessions-dir` that does not exist is an error.
@@ -165,19 +167,21 @@ leave no record (lagent's `mcp_load`, a tool gem-agent stops advertising),
 so their calls sit in the time tables as plain misses; gem-agent writes its
 reload records whether or not anything changed; and lagent writes a cached
 count of 0 both when nothing was cached and when the server reported no
-count, so a lagent "miss" may be a call whose cache use is unknown.
+count, so a lagent "miss" may be a call whose cache use is unknown; nagent
+does the same on an OpenAI-compatible backend.
 
 `retry_sec_total` is the part of `wait_sec_total` spent before the attempt
 that answered began — the refused attempts and the backoff after each.
 
 `retries` can only count what the runtime wrote. gem-agent records a retry
-from v0.102.0; lagent does not. `sessions_recording` says how many of the
+from v0.102.0, nagent in every release; lagent does not. `sessions_recording` says how many of the
 counted sessions could hold a retry record (started or resumed by such a
 build), so a zero in `retries.count`, `main_calls.calls_with_retry` or
 `main_calls.retry_sec_total` beside `sessions_recording: 0` means "not
 recorded", not "none". A call that gave up after its last attempt is in
 `retries` and in nothing under `main_calls`: the runtimes write no usage
-record for it. Only a retry's HTTP status, the kind of call and the model
+record for it. Only a retry's cause (an HTTP status, `connection` for a dropped connection
+to an OpenAI-compatible server, or `error`), the kind of call and the model
 are read; nothing else of the record is printed.
 
 The table and `--json` are drawn from the same data; the table is the JSON
@@ -185,7 +189,7 @@ laid out as indented lines.
 
 ## Supported platform
 
-macOS on Apple Silicon only, like the two runtimes whose transcripts it reads.
+macOS on Apple Silicon only, like the runtimes whose transcripts it reads.
 
 ## Build
 

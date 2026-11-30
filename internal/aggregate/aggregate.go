@@ -103,10 +103,11 @@ const shellTimeoutMarker = "[command timed out after"
 // runtimeNotePrefixes open user-role messages the runtime itself injects;
 // they do not start an operator turn.
 var runtimeNotePrefixes = []string{
-	"I ran this shell command myself:",          // `!` escape, both runtimes
-	"gem-agent: this session was resumed on",    // gem-agent resume note
-	"Runtime facts for this session:",           // lagent start, resume, /clear
-	"note from gem-agent:", "note from lagent:", // late-return notes
+	"I ran this shell command myself:",                               // `!` escape, both runtimes
+	"gem-agent: this session was resumed on",                         // gem-agent resume note
+	"nagent: this session was resumed on",                            // nagent resume note
+	"Runtime facts for this session:",                                // lagent start, resume, /clear
+	"note from gem-agent:", "note from lagent:", "note from nagent:", // late-return notes
 }
 
 // NotRecorded explains, inside the report itself, what the transcripts do
@@ -116,10 +117,13 @@ func NotRecorded(runtime string) map[string]string {
 		"launch_mode": "how each run was started (-p, --auto, --allow) is not written to the transcripts",
 		"clear_count": "a /clear usually starts a new transcript without marking the old one, so it cannot be counted",
 	}
-	if runtime == "lagent" {
+	switch runtime {
+	case "lagent":
 		m["retries"] = "lagent does not write a record when a model call is retried"
 		m["cache_misses"] = "lagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss in main_calls may be a call whose cache use is unknown"
-	} else {
+	case "nagent":
+		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown"
+	default:
 		m["retries_in_older_sessions"] = "gem-agent before v0.102.0 wrote no record of a retry; retries.sessions_recording counts the sessions that could hold one"
 	}
 	return m
@@ -658,11 +662,11 @@ func callKind(c toolCall, laneDefaultRead bool) string {
 var laneEra = [3]int{0, 69, 0}
 
 // laneDefaultRead reports whether a shell call with no lane ran in the
-// read lane. lagent had lanes from its first release; gem-agent before
+// read lane. lagent and nagent had lanes from their first release; gem-agent before
 // v0.69.0 had none, and a version that is not a release tag cannot be
 // placed, so its undeclared calls are not taken to be reads.
 func laneDefaultRead(runtime, v string) bool {
-	if runtime == "lagent" {
+	if runtime == "lagent" || runtime == "nagent" {
 		return true
 	}
 	return releaseAtLeast(v, laneEra)

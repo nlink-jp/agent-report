@@ -284,20 +284,22 @@ func TestRetriesAndTheTimeTheyCost(t *testing.T) {
 		add(104, "usage", usage("risk", sideModel, 1_000, 0)).
 		add(105, "message", result("shell_exec", "x")).
 		add(106, "model_retry", retry("made_up_source", mainModel, "418", 500)).
+		add(107, "model_retry", retry("risk", sideModel, "connection", 500)).
+		add(108, "model_retry", retry("risk", sideModel, "error", 500)).
 		add(110, "usage", usage("main", mainModel, 301_000, 300_000)).
 		add(110, "message", answer())
 	rt := run(Options{}, s.f)
 	r := rt.Retries
-	if r.Count != 4 || r.SessionsRecording != 1 || r.BackoffSecTotal != 4 {
-		t.Errorf("retries = %+v; want 4, 1 recording session, 4 s of backoff", r)
+	if r.Count != 6 || r.SessionsRecording != 1 || r.BackoffSecTotal != 5 {
+		t.Errorf("retries = %+v; want 6, 1 recording session, 5 s of backoff", r)
 	}
-	if !equal(r.ByCause, map[string]int{"429": 2, "503": 1, Other: 1}) {
+	if !equal(r.ByCause, map[string]int{"429": 2, "503": 1, "connection": 1, "error": 1, Other: 1}) {
 		t.Errorf("by_cause = %v", r.ByCause)
 	}
-	if !equal(r.BySource, map[string]int{"main": 2, "risk": 1, Other: 1}) {
+	if !equal(r.BySource, map[string]int{"main": 2, "risk": 3, Other: 1}) {
 		t.Errorf("by_source = %v", r.BySource)
 	}
-	if !equal(r.ByModel, map[string]int{mainModel: 3, sideModel: 1}) {
+	if !equal(r.ByModel, map[string]int{mainModel: 3, sideModel: 3}) {
 		t.Errorf("by_model = %v", r.ByModel)
 	}
 	mc := rt.MainCalls
@@ -394,6 +396,9 @@ func TestSessionsThatCouldRecordARetry(t *testing.T) {
 		{"gem-agent", "v0.101.0-5-g7e24c33-dirty", false}, // a build between tags cannot be placed
 		{"gem-agent", "dev", false},
 		{"lagent", "v0.102.0", false},
+		{"nagent", "v0.1.0", true}, // nagent records retries from before its first release
+		{"nagent", "2e89134-dirty", true},
+		{"nagent", "", true},
 	} {
 		if got := recordsRetries(c.runtime, c.version); got != c.want {
 			t.Errorf("recordsRetries(%s, %s) = %v; want %v", c.runtime, c.version, got, c.want)
@@ -429,6 +434,15 @@ func TestNotRecordedIsSaidPerRuntime(t *testing.T) {
 		}
 		if _, ok := NotRecorded("gem-agent")[key]; ok {
 			t.Errorf("gem-agent's report claims %q is not recorded", key)
+		}
+	}
+	n := NotRecorded("nagent")
+	if _, ok := n["cache_misses"]; !ok {
+		t.Error("nagent's report does not explain cache_misses (its OpenAI-compatible backend)")
+	}
+	for _, key := range []string{"retries", "retries_in_older_sessions"} {
+		if _, ok := n[key]; ok {
+			t.Errorf("nagent's report claims %q is not recorded", key)
 		}
 	}
 	if _, ok := NotRecorded("gem-agent")["retries_in_older_sessions"]; !ok {

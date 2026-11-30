@@ -2,8 +2,8 @@
 
 ## What this is
 
-A util-series CLI that reads the session transcripts of gem-agent and lagent
-on the user's machine and prints a fixed set of numeric items — a usage
+A util-series CLI that reads the session transcripts of gem-agent, lagent and
+nagent (the runtime that unites the two) on the user's machine and prints a fixed set of numeric items — a usage
 summary a third party can inspect and attach to a report. It sends nothing and
 emits no free text from the transcripts.
 
@@ -37,16 +37,17 @@ scripts/         codesign / notarize / brew — vendored byte-identical
 
 - gem-agent: `~/.local/state/gem-agent/sessions/**/*.jsonl`
 - lagent: `~/.local/state/lagent/sessions/**/*.jsonl`
+- nagent: `~/.local/state/nagent/sessions/**/*.jsonl`
 
 When a runtime's state-root variable (`stateRootEnv` in `cmd/root.go`) is set
 and not empty, its transcripts are under `<cleaned value>/sessions` instead —
 the runtimes' own `statedir.Root`. Tests clear these variables (`setHome`) so
 they never read the machine's real transcripts.
 
-Both are JSONL with a `session` header record (`schema` 2) followed by
+All three are JSONL with a `session` header record (`schema` 2) followed by
 records of the form `{"ts", "kind", "data"}`. lagent includes this format in
-its stability promise (lagent ADR-0023); gem-agent does not state whether it
-does, and gem-usage-lens is its other consumer.
+its stability promise (lagent ADR-0023); gem-agent and nagent do not state
+whether they do, and gem-usage-lens is their other consumer.
 
 ## Gotchas
 
@@ -124,15 +125,22 @@ does, and gem-usage-lens is its other consumer.
   record is written at start). No record exists for lagent's `mcp_load` or
   for a tool gem-agent stops advertising — those calls sit in the time
   tables as plain misses (README says so).
+- **nagent is its own runtime**, not a gem-agent: its versions are a
+  separate series (v0.1.x), so every version check is per runtime —
+  `laneDefaultRead` and `recordsRetries` are true for every nagent build,
+  untagged ones included (both came over before its first release). Its
+  injected notes open with `nagent:` / `note from nagent:`. Its retry causes
+  add `connection` and `error` (`openaiRetryCause`, `retryCause`).
 - **Retries**: gem-agent writes `model_retry` from v0.102.0 (its ADR-0116)
-  — `retryEra`; lagent writes none. A session can hold one if its header,
+  — `retryEra`; lagent writes none; nagent always does. A session can hold one if its header,
   a `resumed` record's version, or a retry record itself says so. Only
   `cause` and `source` (closed sets) and `model` (through `modelRe`) are
   read out; any other field stays unread. A retry is charged to a main call
   only when its `source` is `main` and no start-mover came between — the
   model name cannot tell calls apart when no slot is set.
-- **lagent's cached count** is 0 both for "nothing cached" and for "the
-  server reported none" (lagent internal/llm); `not_recorded.cache_misses`
+- **lagent's cached count** (and nagent's on an OpenAI-compatible backend)
+  is 0 both for "nothing cached" and for "the server reported none" (lagent
+  internal/llm, nagent internal/llm/openai.go); `not_recorded.cache_misses`
   says it, and hit/miss on lagent is read with that in mind.
 - **The period**: records before `--since` are still walked, uncounted, so a
   call before the cutoff pairs with its result after it. Report times are UTC.
@@ -140,9 +148,9 @@ does, and gem-usage-lens is its other consumer.
   counted under `unrecorded` and treated as main-loop calls for context size.
 - **Turns**: a user-role message starts one, except the runtime's own
   injected messages, matched by prefix in `runtimeNotePrefixes`: the `!`
-  shell escape, gem-agent's resume note, lagent's "Runtime facts for this
-  session:" (written at start, resume and /clear), and both runtimes'
-  "note from <runtime>:" late-return notes. A new injected message in either
+  shell escape, gem-agent's and nagent's resume notes, lagent's "Runtime
+  facts for this session:" (written at start, resume and /clear), and every
+  runtime's "note from <runtime>:" late-return notes. A new injected message in either
   runtime inflates turns until its prefix is added.
 - **Lenient decoding**: message content and tool arguments are decoded as raw
   JSON; a model writing a non-string `access` must not lose the message.

@@ -51,18 +51,27 @@ const (
 
 var resetOrder = []string{resetStart, resetCompaction, resetResume, resetClear, resetDeclared}
 
-// retryCauses are the values the runtime writes as a retry's cause: the
-// transient statuses it retries on.
-var retryCauses = setOf("429", "500", "502", "503", "504")
+// retryCauses are the values the runtimes write as a retry's cause: the
+// transient statuses they retry on, "connection" for a dropped connection
+// to an OpenAI-compatible server (nagent), and "error" for a failure that
+// carries no status.
+var retryCauses = setOf("429", "500", "502", "503", "504", "connection", "error")
 
 // retryEra is the first gem-agent release that records a retry
 // (gem-agent ADR-0116).
 var retryEra = [3]int{0, 102, 0}
 
 // recordsRetries reports whether a session of this runtime and version
-// could hold a retry record. lagent writes none.
+// could hold a retry record. lagent writes none; nagent writes one from
+// before its first release, so every nagent build does.
 func recordsRetries(runtime, v string) bool {
-	return runtime == "gem-agent" && releaseAtLeast(v, retryEra)
+	switch runtime {
+	case "nagent":
+		return true
+	case "gem-agent":
+		return releaseAtLeast(v, retryEra)
+	}
+	return false
 }
 
 func sizeBucket(prompt int) string {

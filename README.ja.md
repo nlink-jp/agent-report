@@ -1,14 +1,15 @@
 # agent-report
 
-[gem-agent](https://github.com/nlink-jp/gem-agent) と
-[lagent](https://github.com/nlink-jp/lagent) のセッションの利用概要を、
+[gem-agent](https://github.com/nlink-jp/gem-agent)・
+[lagent](https://github.com/nlink-jp/lagent)・
+[nagent](https://github.com/nlink-jp/nagent) のセッションの利用概要を、
 自分の機械の上で作り、報告に添えるための道具です。
 
 [English README](README.md)
 
 ## なぜ
 
-gem-agent や lagent の不具合を報告しても、開発側からはあなたの環境の規模や使い方が
+gem-agent・lagent・nagent の不具合を報告しても、開発側からはあなたの環境の規模や使い方が
 見えません。セッションの記録にはあなた自身の作業が入っているので、そのまま送ることも
 できません。agent-report はその記録を読み、決まった項目の数字だけを出します。
 セッション数、ターンあたりのラウンド数、コンテキスト量、ツールごとの呼び出し回数と
@@ -35,7 +36,7 @@ Apple の公証済み）。
 ## 使い方
 
 ```sh
-agent-report                          # 両ランタイム・直近 30 日・表で表示
+agent-report                          # 3 つのランタイム・直近 30 日・表で表示
 agent-report --runtime lagent --since all
 agent-report --json > report.json     # 同じ項目を JSON で
 agent-report version                  # --version と同じ
@@ -43,16 +44,17 @@ agent-report version                  # --version と同じ
 
 | フラグ | 既定 | 意味 |
 |---|---|---|
-| `--runtime gem-agent\|lagent\|all` | `all` | 集計するランタイム |
+| `--runtime gem-agent\|lagent\|nagent\|all` | `all` | 集計するランタイム |
 | `--since <n>d\|YYYY-MM-DD\|all` | `30d` | 集計期間（日付はローカル時刻の 0 時） |
 | `--json` | オフ | 表の代わりに JSON を出す |
 | `--mcp-names` | オフ | MCP サーバー名ごとの呼び出し回数を出す |
 | `--sessions-dir <path>` | 各ランタイムの既定 | 記録を別のディレクトリから読む（`--runtime` が 1 つのときだけ） |
 | `--version` | | 版数を出す |
 
-記録の既定の場所は `~/.local/state/gem-agent/sessions` と
-`~/.local/state/lagent/sessions` です。ランタイムの状態の置き場を環境変数
-（`GEMAGENT_STATE_DIR`・`LAGENT_STATE_DIR`）で移しているときは、ランタイム自身と
+記録の既定の場所は `~/.local/state/gem-agent/sessions`・
+`~/.local/state/lagent/sessions`・`~/.local/state/nagent/sessions` です。
+ランタイムの状態の置き場を環境変数（`GEMAGENT_STATE_DIR`・`LAGENT_STATE_DIR`・
+`NAGENT_STATE_DIR`）で移しているときは、ランタイム自身と
 同じく、その下の `sessions` を既定にします。`--sessions-dir` はそれより優先します。
 既定の場所がないランタイムは `missing` と出します。`--sessions-dir` で指定した場所がないときはエラーになります。
 
@@ -152,26 +154,27 @@ agent-report version                  # --version と同じ
 入ります。gem-agent は再読み込みの記録を、何かが変わったかどうかに関わらず
 書きます。lagent は、何もキャッシュされなかったときも、サーバーが件数を
 返さなかったときも、キャッシュ数を 0 と書くので、lagent の「外れ」はキャッシュの
-利用が分からない呼び出しかもしれません。
+利用が分からない呼び出しかもしれません。nagent も OpenAI 互換の backend では同じです。
 
 `retry_sec_total` は、`wait_sec_total` のうち、応答した試行が始まるまでに使った
 時間 — 断られた試行と、そのたびのバックオフ — です。
 
 `retries` が数えられるのは、ランタイムが書いたものだけです。gem-agent は v0.102.0
-から再試行を記録し、lagent は記録しません。`sessions_recording` は、数えた
+から、nagent はすべての版で再試行を記録し、lagent は記録しません。`sessions_recording` は、数えた
 セッションのうち再試行の記録を持ちうるもの（そのビルドで開始または再開された
 もの）の件数です。`sessions_recording: 0` の隣にある `retries.count`・
 `main_calls.calls_with_retry`・`main_calls.retry_sec_total` の 0 は「記録なし」で
 あり、「なし」ではありません。最後の試行でも失敗して諦めた呼び出しは `retries` に
 だけ入り、`main_calls` には何も入りません。ランタイムがその呼び出しの usage
-レコードを書かないからです。再試行の記録から読むのは HTTP ステータス、呼び出しの
+レコードを書かないからです。再試行の記録から読むのは原因（HTTP ステータス、
+OpenAI 互換のサーバーとの接続が切れたときの `connection`、または `error`）、呼び出しの
 種類、モデルだけで、それ以外は出しません。
 
 表と `--json` は同じデータから作ります。表は JSON を字下げした行に並べたものです。
 
 ## 対応環境
 
-Apple Silicon の macOS のみです。読む対象の 2 つのランタイムと同じです。
+Apple Silicon の macOS のみです。読む対象のランタイムと同じです。
 
 ## ビルド
 

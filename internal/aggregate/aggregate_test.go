@@ -546,6 +546,8 @@ func TestLaneDefaultRead(t *testing.T) {
 		{"gem-agent", "v0.9.0", false},
 		{"gem-agent", "dev", false},
 		{"gem-agent", "", false},
+		{"nagent", "v0.1.0", true}, // nagent has lanes from its first release
+		{"nagent", "2e89134-dirty", true},
 	} {
 		if got := laneDefaultRead(c.runtime, c.version); got != c.want {
 			t.Errorf("laneDefaultRead(%q, %q) = %v; want %v", c.runtime, c.version, got, c.want)
@@ -624,5 +626,19 @@ func TestShellLaneIsReadLikeTheRuntimes(t *testing.T) {
 	rt := run(Options{}, s.f)
 	if want := map[string]int{"read": 1, "write": 1, Unrecorded: 1}; !equal(rt.Shell.ByLane, want) {
 		t.Errorf("lanes = %v; want %v", rt.Shell.ByLane, want)
+	}
+}
+
+func TestRuntimeNotesOfNagentStartNoTurn(t *testing.T) {
+	s := newSession("v0.1.4", "m").
+		add(0, "message", user("go")).
+		add(1, "message", answer()).
+		add(2, "message", user("nagent: this session was resumed on 2026-11-30")).
+		add(3, "message", user("note from nagent: the shell_exec call abandoned by the interrupt completed")).
+		add(4, "message", answer())
+	a := New("nagent", Options{})
+	a.Add(s.f)
+	if rt := a.Result(); rt.Turns.Count != 1 {
+		t.Errorf("turns = %d; want 1 (the resume note and the late-return note are the runtime's)", rt.Turns.Count)
 	}
 }

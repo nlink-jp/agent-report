@@ -66,7 +66,7 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(opts.Runtimes, ","); got != "gem-agent,lagent" {
+	if got := strings.Join(opts.Runtimes, ","); got != "gem-agent,lagent,nagent" {
 		t.Errorf("runtimes = %s", got)
 	}
 
@@ -154,6 +154,32 @@ func plantTranscripts(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(ldir, marker+".jsonl"), []byte(strings.Join(llines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
+	// nagent: the profile name (backend), the GCP project and location
+	// are free text the report never reads.
+	ndir := filepath.Join(home, ".local", "state", "nagent", "sessions", "projects", "-Users-"+marker)
+	if err := os.MkdirAll(ndir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nlines := []string{
+		`{"ts":"2026-10-29T12:00:00Z","kind":"session","data":{"schema":2,"version":"v0.1.4","model":"gemini-x","project":"` + marker + `-prod","location":"` + marker + `","uses":[` +
+			`{"purpose":"main","backend":"` + marker + `-local","backend_kind":"openai","model":"/Users/` + marker + `/models/q.gguf"},` +
+			`{"purpose":"` + marker + `","backend":"` + marker + `","backend_kind":"` + marker + `","model":"gemini-x"}]}}`,
+		`{"ts":"2026-10-29T12:00:01Z","kind":"message","data":{"role":"user","content":"` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:02Z","kind":"usage","data":{"source":"main","purpose":"main","backend":"` + marker + `-local","backend_kind":"openai","model":"` + marker + `@example.com","prompt":10,"output":1,"thoughts":0,"cached":0,"tool_prompt":0,"total":11}}`,
+		`{"ts":"2026-10-29T12:00:02.1Z","kind":"message","data":{"role":"assistant","tool_calls":[{"id":"n1","name":"write_file","args":{"path":"/Users/` + marker + `"}}]}}`,
+		`{"ts":"2026-10-29T12:00:02.2Z","kind":"tool_args_invalid","data":{"name":"write_file","reason":"` + marker + `","cut":true}}`,
+		`{"ts":"2026-10-29T12:00:02.3Z","kind":"message","data":{"role":"tool","tool_name":"write_file","tool_call_id":"n1","content":"` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:03Z","kind":"model_retry","data":{"model":"gemini-x","source":"main","attempt":1,"max":5,"cause":"connection","status":0,"delay_ms":1000}}`,
+		`{"ts":"2026-10-29T12:00:05Z","kind":"usage","data":{"source":"main","purpose":"main","backend":"` + marker + `-local","backend_kind":"openai","model":"gemini-x","prompt":20,"output":1,"thoughts":0,"cached":0,"tool_prompt":0,"total":21}}`,
+		`{"ts":"2026-10-29T12:00:06Z","kind":"message","data":{"role":"assistant","content":"` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:07Z","kind":"resumed","data":{"version":"v0.1.4"}}`,
+		`{"ts":"2026-10-29T12:00:08Z","kind":"message","data":{"role":"user","content":"nagent: this session was resumed on ` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:09Z","kind":"message","data":{"role":"user","content":"note from nagent: the ` + marker + ` call abandoned"}}`,
+	}
+	if err := os.WriteFile(filepath.Join(ndir, marker+".jsonl"), []byte(strings.Join(nlines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return home
 }
 
@@ -185,12 +211,17 @@ func TestReportCounts(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Runtimes) != 2 || rep.Runtimes[0].Name != "gem-agent" || rep.Runtimes[1].Name != "lagent" {
+	if len(rep.Runtimes) != 3 || rep.Runtimes[0].Name != "gem-agent" || rep.Runtimes[1].Name != "lagent" || rep.Runtimes[2].Name != "nagent" {
 		t.Fatalf("runtimes = %+v", rep.Runtimes)
 	}
-	g, l := rep.Runtimes[0], rep.Runtimes[1]
-	if g.Transcripts != "found" || l.Transcripts != "found" {
-		t.Errorf("transcripts = %s, %s; want found, found", g.Transcripts, l.Transcripts)
+	g, l, n := rep.Runtimes[0], rep.Runtimes[1], rep.Runtimes[2]
+	if g.Transcripts != "found" || l.Transcripts != "found" || n.Transcripts != "found" {
+		t.Errorf("transcripts = %s, %s, %s; want found three times", g.Transcripts, l.Transcripts, n.Transcripts)
+	}
+	if n.Turns.Count != 1 || n.Sessions.Resumed != 1 || n.Tools.ArgsInvalid != 1 ||
+		n.Retries.SessionsRecording != 1 || n.Retries.ByCause["connection"] != 1 ||
+		n.Anomalies.UnknownRecordKinds != 0 || n.Anomalies.UnmatchedDecisions != 0 {
+		t.Errorf("nagent = %+v (the resume and late-return notes are not turns; every nagent build records retries)", n)
 	}
 	if g.Sessions.Count != 1 || g.Tools.MCP.Calls != 2 || g.Tools.UnknownNameCalls != 1 ||
 		g.Shell.ByLane["read"] != 1 || g.Shell.ByLane["other"] != 1 ||

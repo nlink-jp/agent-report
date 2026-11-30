@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- nagent, the runtime that unites gem-agent and lagent, as a third runtime:
+  `--runtime nagent` (and in `all`), transcripts under
+  `~/.local/state/nagent/sessions` or `NAGENT_STATE_DIR`. Its shell calls
+  that name no lane count as reads and its sessions as recording retries
+  from its first release; its resume and late-return notes do not start a
+  turn; `not_recorded` says that its OpenAI-compatible backend cannot tell
+  "nothing cached" from "no count reported".
+- `retries.by_cause` keeps `connection` (a dropped connection to an
+  OpenAI-compatible server) and `error` (a failure with no status) apart
+  from `other`.
+
 ### Fixed
 
 - lagent from v0.34.2 writes `tool_args_invalid` when it answers a call whose
