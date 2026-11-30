@@ -32,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   unknown record kind and the call entered `run_sec`; it is now a known kind,
   the call counts as not run, and `tools.args_invalid` counts such calls.
   Such a call carries no arguments in the record, so a shell call among
-  them was counted in the `other` lane; it is now in no lane.
+  them was counted in the `other` lane; it is now in no lane. `not_recorded`
+  says that lagent before v0.34.2 and gem-agent write no such record.
 - The default transcript location now follows `GEMAGENT_STATE_DIR` and
   `LAGENT_STATE_DIR`, the variables the runtimes move their state with. A
   user who had set one saw that runtime reported `missing`.

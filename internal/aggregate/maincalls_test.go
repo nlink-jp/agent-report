@@ -440,10 +440,16 @@ func TestNotRecordedIsSaidPerRuntime(t *testing.T) {
 	if _, ok := n["cache_misses"]; !ok {
 		t.Error("nagent's report does not explain cache_misses (its OpenAI-compatible backend)")
 	}
-	for _, key := range []string{"retries", "retries_in_older_sessions"} {
+	for _, key := range []string{"retries", "retries_in_older_sessions", "args_invalid", "args_invalid_in_older_sessions"} {
 		if _, ok := n[key]; ok {
 			t.Errorf("nagent's report claims %q is not recorded", key)
 		}
+	}
+	if _, ok := NotRecorded("gem-agent")["args_invalid"]; !ok {
+		t.Error("gem-agent's report does not say args_invalid is never recorded")
+	}
+	if _, ok := NotRecorded("lagent")["args_invalid_in_older_sessions"]; !ok {
+		t.Error("lagent's report does not say older sessions hold no record of a refused call")
 	}
 	if _, ok := NotRecorded("gem-agent")["retries_in_older_sessions"]; !ok {
 		t.Error("gem-agent's report does not say older sessions hold no retry record")

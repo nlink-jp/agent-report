@@ -122,11 +122,13 @@ func NotRecorded(runtime string) map[string]string {
 	}
 	switch runtime {
 	case "lagent":
+		m["args_invalid_in_older_sessions"] = "lagent before v0.34.2 ran a call whose arguments did not parse on empty arguments and wrote no record of it"
 		m["retries"] = "lagent does not write a record when a model call is retried"
 		m["cache_misses"] = "lagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss in main_calls may be a call whose cache use is unknown"
 	case "nagent":
 		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown; main_calls.by_backend_kind keeps those calls apart"
 	default:
+		m["args_invalid"] = "gem-agent receives the model's arguments already parsed and writes no record of refusing a call for them, so args_invalid stays 0"
 		m["retries_in_older_sessions"] = "gem-agent before v0.102.0 wrote no record of a retry; retries.sessions_recording counts the sessions that could hold one"
 	}
 	return m
