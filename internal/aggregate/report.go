@@ -175,7 +175,10 @@ type Tools struct {
 	MultiCallByKind    map[string]CallGroup `json:"multi_call_by_kind"`
 	Builtin            map[string]ToolStat  `json:"builtin"`
 	UnknownNameCalls   int                  `json:"unknown_name_calls"`
-	MCP                MCP                  `json:"mcp"`
+	// ArgsInvalid counts calls the runtime answered without running them
+	// because their arguments did not parse (lagent from v0.34.2, nagent).
+	ArgsInvalid int `json:"args_invalid"`
+	MCP         MCP `json:"mcp"`
 }
 
 // CallGroup sums the responses with several calls of one kind: read_only

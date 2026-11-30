@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- lagent from v0.34.2 writes `tool_args_invalid` when it answers a call whose
+  arguments did not parse without running it. The record was counted as an
+  unknown record kind and the call entered `run_sec`; it is now a known kind,
+  the call counts as not run, and `tools.args_invalid` counts such calls.
+
 ### Changed
 
 - `make package` runs `make vuln` (`govulncheck ./...`) first and stops on a

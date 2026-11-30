@@ -70,6 +70,7 @@ var knownKinds = setOf(
 	"tool_late_return", "tool_excluded", "tool_not_advertised",
 	"tool_skipped", "assistant_empty", "riskbook_update",
 	"connection_lost", "window_full", "library_log", "model_retry",
+	"tool_args_invalid",
 )
 
 var (
@@ -418,9 +419,14 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		if d.MustPrompt {
 			rt.Approvals.Gate.MustPrompt++
 		}
-	case "hook_denied", "tool_skipped", "tool_excluded", "tool_not_advertised", "ceiling_refused":
-		if r.Kind == "hook_denied" {
+	case "hook_denied", "tool_skipped", "tool_excluded", "tool_not_advertised", "ceiling_refused", "tool_args_invalid":
+		switch r.Kind {
+		case "hook_denied":
 			rt.Approvals.HookDenied++
+		case "tool_args_invalid":
+			// lagent from v0.34.2 and nagent answer a call whose
+			// arguments did not parse without running it.
+			rt.Tools.ArgsInvalid++
 		}
 		var d struct {
 			Name string `json:"name"`

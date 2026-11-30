@@ -577,6 +577,30 @@ func TestShellWithNoLaneIsAReadWhereLanesExist(t *testing.T) {
 	}
 }
 
+func TestCallWithInvalidArgumentsDidNotRun(t *testing.T) {
+	// lagent from v0.34.2 and nagent write tool_args_invalid between the
+	// response and the call's result, and answer without running it.
+	s := newSession("v0.34.2", "m").
+		add(0, "message", user("go")).
+		add(1, "message", calls(call("write_file", nil), call("read_file", nil))).
+		add(3, "tool_args_invalid", map[string]any{"name": "write_file", "reason": "r", "cut": true}).
+		add(3.1, "message", result("write_file", "error")).
+		add(5, "message", result("read_file", "ok"))
+	rt := run(Options{}, s.f)
+	if rt.Anomalies.UnknownRecordKinds != 0 || rt.Anomalies.UnmatchedDecisions != 0 {
+		t.Errorf("anomalies = %+v; want none", rt.Anomalies)
+	}
+	if rt.Tools.ArgsInvalid != 1 {
+		t.Errorf("args invalid = %d; want 1", rt.Tools.ArgsInvalid)
+	}
+	if st := rt.Tools.Builtin["write_file"]; st.ElapsedSec.N != 1 || st.RunSec.N != 0 {
+		t.Errorf("write_file elapsed %+v run %+v; want elapsed n=1, run n=0", st.ElapsedSec, st.RunSec)
+	}
+	if st := rt.Tools.Builtin["read_file"]; st.RunSec.N != 1 || st.RunSec.Max != 1.9 {
+		t.Errorf("read_file run = %+v; want n=1 max=1.9", st.RunSec)
+	}
+}
+
 func TestCeilingRefusalHasNoRunTime(t *testing.T) {
 	s := newSession("v0.94.0", "m").
 		add(0, "message", user("go")).
