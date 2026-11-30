@@ -677,3 +677,22 @@ func TestRefusedCallDoesNotWidenItsResponse(t *testing.T) {
 		t.Errorf("ran: multi_call_by_kind = %+v; want one with_mcp_or_web response of 2 calls and 3 s", g)
 	}
 }
+
+// A response whose every call was refused for its arguments changed
+// nothing: it counts as read_only, with no seconds.
+func TestAllRefusedResponseIsReadOnly(t *testing.T) {
+	broken := func(name string) map[string]any { return map[string]any{"name": name, "args_error": "x"} }
+	s := newSession("v0.1.4", "m").
+		add(0, "message", user("go")).
+		add(1, "message", calls(broken("write_file"), broken("mcp__whois-lookup__lookup"))).
+		add(2, "tool_args_invalid", map[string]any{"name": "write_file"}).
+		add(2.1, "message", result("write_file", "error")).
+		add(3, "tool_args_invalid", map[string]any{"name": "mcp__whois-lookup__lookup"}).
+		add(3.1, "message", result("mcp__whois-lookup__lookup", "error"))
+	a := New("nagent", Options{})
+	a.Add(s.f)
+	g := a.Result().Tools.MultiCallByKind
+	if len(g) != 1 || g[groupReadOnly] != (CallGroup{Responses: 1, Calls: 2}) {
+		t.Errorf("multi_call_by_kind = %+v; want one read_only response of 2 calls and no seconds", g)
+	}
+}

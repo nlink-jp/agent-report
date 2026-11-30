@@ -757,8 +757,9 @@ func (a *Aggregator) addGroup(g *openGroup) {
 // ran in the read lane; see laneDefaultRead); a value that is not a known
 // lane — or not a string at all — is other.
 func shellLane(args json.RawMessage) string {
-	// A call whose arguments did not parse carries none at all (lagent,
-	// nagent): it named no lane, as the runtimes read it.
+	// The runtimes leave args out when they are empty (every runtime) and
+	// when they did not parse (lagent, nagent): either way the call named
+	// no lane, as the runtimes' ParseLane reads it.
 	if len(args) == 0 {
 		return Unrecorded
 	}

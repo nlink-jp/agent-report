@@ -39,10 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   A refused call no longer widens its response's kind in
   `multi_call_by_kind`. `not_recorded` says that lagent before v0.34.2 and
   gem-agent write no such record.
-- A call whose arguments did not parse carries no arguments in the record
-  (lagent from its first release, nagent); a shell call among them was
-  counted in the `other` lane, and is now `unrecorded` — it named no lane,
-  and the runtimes run such a call in the read lane.
+- A shell call with no `args` in the record was counted in the `other`
+  lane; it is now `unrecorded`, a call that named no lane, as every
+  runtime's `ParseLane` reads it. The runtimes leave `args` out both when
+  the arguments were empty (all runtimes) and when they did not parse
+  (lagent, nagent): lagent before v0.34.2 then ran the call in the read
+  lane, while later lagent and nagent refuse it.
 - The default transcript location now follows `GEMAGENT_STATE_DIR` and
   `LAGENT_STATE_DIR`, the variables the runtimes move their state with. A
   user who had set one saw that runtime reported `missing`.
