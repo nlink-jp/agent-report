@@ -87,7 +87,7 @@ var knownKinds = setOf(
 var (
 	tokenSources = setOf("main", "risk", "progress_review", "compact",
 		"summarize_file", "web_search", "web_fetch", "agentic_file_search",
-		"riskbook_learn", "librarian")
+		"riskbook_learn", "librarian", "intake")
 	tiers = setOf("safe", "review", "block")
 	// nagent's kinds of backend and its uses (nagent internal/backend).
 	backendKinds = setOf("vertex", "openai")
@@ -224,10 +224,83 @@ func (a *Aggregator) inPeriod(t time.Time) bool {
 	return a.opts.Since.IsZero() || !t.Before(a.opts.Since)
 }
 
+// usageRecord is the part of a usage record the report reads.
+type usageRecord struct {
+	Source      *string `json:"source"`
+	BackendKind string  `json:"backend_kind"`
+	Model       string  `json:"model"`
+	Prompt      int     `json:"prompt"`
+	Output      int     `json:"output"`
+	Thoughts    int     `json:"thoughts"`
+	Cached      int     `json:"cached"`
+}
+
+// addTokens counts one usage record's tokens by source, by model and
+// (nagent) by kind of backend, and returns it with its source; ok is
+// false when the record does not decode.
+func (a *Aggregator) addTokens(r transcript.Record) (u usageRecord, src string, ok bool) {
+	if json.Unmarshal(r.Data, &u) != nil {
+		return u, "", false
+	}
+	rt := &a.rt
+	src = Unrecorded
+	if u.Source != nil {
+		src = closedSet(*u.Source, tokenSources)
+	}
+	add := func(m map[string]TokenBucket, key string) {
+		b := m[key]
+		b.Calls++
+		b.Prompt += u.Prompt
+		b.Output += u.Output
+		b.Thoughts += u.Thoughts
+		b.Cached += u.Cached
+		m[key] = b
+	}
+	add(rt.Tokens, src)
+	add(rt.TokensByModel, closed(u.Model, modelRe))
+	if rt.TokensByBackendKind != nil {
+		add(rt.TokensByBackendKind, closedSet(u.BackendKind, backendKinds))
+	}
+	return u, src, true
+}
+
+// isIntake reports whether a file with no header is the record nagent's
+// worker writes when it evaluates a task at intake (from v0.6.0, its
+// design §15.7): only intake and usage records, at least one intake. It
+// is no session and has no header by design.
+func isIntake(runtime string, f transcript.File) bool {
+	if runtime != "nagent" {
+		return false
+	}
+	intake := false
+	for _, r := range f.Records {
+		switch r.Kind {
+		case "intake":
+			intake = true
+		case "usage":
+		default:
+			return false
+		}
+	}
+	return intake
+}
+
 // Add counts one transcript.
 func (a *Aggregator) Add(f transcript.File) {
 	an := &a.rt.Anomalies
 	an.UnreadableLines += f.BadLines
+	if !f.HasHeader && isIntake(a.name, f) {
+		// Its evaluator calls count toward the tokens; it is not a
+		// session. The intake record names the task, never read here.
+		for _, r := range f.Records {
+			if r.Kind == "usage" && a.inPeriod(r.TS) {
+				if _, _, ok := a.addTokens(r); !ok {
+					an.UnreadableLines++
+				}
+			}
+		}
+		return
+	}
 	if !f.HasHeader {
 		an.FilesWithoutHeader++
 		return
@@ -368,47 +441,10 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		}
 		s.message(r, m, true)
 	case "usage":
-		var u struct {
-			Source      *string `json:"source"`
-			BackendKind string  `json:"backend_kind"`
-			Model       string  `json:"model"`
-			Prompt      int     `json:"prompt"`
-			Output      int     `json:"output"`
-			Thoughts    int     `json:"thoughts"`
-			Cached      int     `json:"cached"`
-		}
-		if json.Unmarshal(r.Data, &u) != nil {
+		u, src, ok := a.addTokens(r)
+		if !ok {
 			unreadable()
 			return
-		}
-		src := Unrecorded
-		if u.Source != nil {
-			src = closedSet(*u.Source, tokenSources)
-		}
-		b := rt.Tokens[src]
-		b.Calls++
-		b.Prompt += u.Prompt
-		b.Output += u.Output
-		b.Thoughts += u.Thoughts
-		b.Cached += u.Cached
-		rt.Tokens[src] = b
-		mk := closed(u.Model, modelRe)
-		mb := rt.TokensByModel[mk]
-		mb.Calls++
-		mb.Prompt += u.Prompt
-		mb.Output += u.Output
-		mb.Thoughts += u.Thoughts
-		mb.Cached += u.Cached
-		rt.TokensByModel[mk] = mb
-		if rt.TokensByBackendKind != nil {
-			kk := closedSet(u.BackendKind, backendKinds)
-			kb := rt.TokensByBackendKind[kk]
-			kb.Calls++
-			kb.Prompt += u.Prompt
-			kb.Output += u.Output
-			kb.Thoughts += u.Thoughts
-			kb.Cached += u.Cached
-			rt.TokensByBackendKind[kk] = kb
 		}
 		// Records written before the source field existed came from the
 		// main loop only; they count toward context size too.

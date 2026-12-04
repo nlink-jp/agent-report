@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `save_runbook`) and the worker child's `report_result` and `submit_task`
   are known built-ins instead of unknown names; `save_runbook` waits on the
   operator and is not a read-only call.
+- nagent's intake records — the evaluator calls its worker makes when it
+  takes in a task, written to a file with no session header — were skipped
+  as `anomalies.files_without_header`, so their tokens were missing. Their
+  usage now counts under `tokens.intake` and in the token tables by model
+  and by backend kind; they are not sessions.
 - `approvals.gate.by_source`: nagent's `unattended` (the gate of a one-shot
   or worker run, which asks no one) is its own source instead of `other`.
 

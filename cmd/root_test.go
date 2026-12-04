@@ -189,6 +189,19 @@ func plantTranscripts(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(ndir, marker+".jsonl"), []byte(strings.Join(nlines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The worker's record of an intake evaluation: no header; the intake
+	// record names the task, and the usage record the profile.
+	wdir := filepath.Join(ndir, "worker")
+	if err := os.MkdirAll(wdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wlines := []string{
+		`{"ts":"2026-10-29T12:01:00Z","kind":"intake","data":{"entry_id":"` + marker + `","run_id":"` + marker + `","perspective":"` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:01:01Z","kind":"usage","data":{"source":"intake","purpose":"risk","backend":"` + marker + `","backend_kind":"vertex","model":"` + marker + `@example.com","prompt":100,"output":1,"thoughts":0,"cached":0}}`,
+	}
+	if err := os.WriteFile(filepath.Join(wdir, marker+".jsonl"), []byte(strings.Join(wlines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return home
 }
 
@@ -235,6 +248,9 @@ func TestReportCounts(t *testing.T) {
 	if m := n.Uses["main"]; m.ByKind["openai"] != 1 || m.Models["other"] != 1 || n.Uses["other"].ByKind["other"] != 1 ||
 		n.TokensByBackendKind["openai"].Calls != 2 || len(n.MainCalls.ByBackendKind) != 4 {
 		t.Errorf("nagent uses %+v, tokens by kind %+v, main calls by kind %+v", n.Uses, n.TokensByBackendKind, n.MainCalls.ByBackendKind)
+	}
+	if n.Tokens["intake"].Calls != 1 || n.Sessions.Count != 1 || n.Anomalies.FilesWithoutHeader != 0 {
+		t.Errorf("nagent tokens %+v, sessions %d, anomalies %+v; want the intake call counted and no session", n.Tokens, n.Sessions.Count, n.Anomalies)
 	}
 	if n.Tools.MCP.Calls != 1 || n.Tools.Builtin["mcp_call"].Calls != 1 || n.Tools.UnknownNameCalls != 0 {
 		t.Errorf("nagent tools = %+v; want the routed call under mcp and the unresolved one under mcp_call", n.Tools)

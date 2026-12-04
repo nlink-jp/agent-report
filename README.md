@@ -82,7 +82,7 @@ zone). Then, per runtime:
 | `versions`, `models` | sessions per runtime version and per model |
 | `turns` | operator turns and rounds per turn (n / p50 / p90 / max) |
 | `context` | largest prompt per session, cached share of prompt, compactions |
-| `tokens` | calls and tokens per call source (main loop, risk review, …) |
+| `tokens` | calls and tokens per call source (main loop, risk review, …). For nagent this includes `intake`, the evaluator calls its worker makes when it takes in a task: they are written to a file of their own with no session header, counted here and in the other token tables but not as sessions |
 | `tokens_by_model` | the same calls and tokens per model the runtime asked |
 | `tokens_by_backend_kind` | nagent only: the same calls and tokens per kind of backend (`vertex`, `openai`) |
 | `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read. It is the assignment at the session's start: a session resumed with another one keeps it here, while `tokens_by_backend_kind` follows the calls. A session from a build that did not record its assignment counts under `unrecorded` |

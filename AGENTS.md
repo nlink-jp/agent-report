@@ -75,6 +75,15 @@ whether they do, and gem-usage-lens is their other consumer.
   character-set pattern, or passing an unknown lane through, makes it fail.
 - **New runtime record kinds** show up as `anomalies.unknown_record_kinds`;
   add the kind to `knownKinds` (and count it if it matters).
+- **nagent's intake records** (worker, from its v0.6.0, design §15.7):
+  `<project>/worker/<id>.jsonl` with no `session` header, holding only
+  `intake` records (task identifiers — never decoded) and `usage` records
+  with source `intake`. `isIntake` recognises such a header-less nagent
+  file (only those two kinds, at least one `intake`) and `Add` counts its
+  usage through `addTokens` — tokens, by model, by backend kind — without
+  a session, turns or main calls. Any other header-less file stays
+  `anomalies.files_without_header`. The worker's child sessions in the
+  same directory carry a header and are ordinary sessions.
 - **nagent's runbook and worker tools**: `runbook_options`,
   `propose_runbook`, and the worker child's `report_result` and
   `submit_task` are not Mutating (read-only kind); `save_runbook` waits
