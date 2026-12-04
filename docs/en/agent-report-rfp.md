@@ -116,6 +116,56 @@ No external services. Two constraints:
 - **Transcript format**: lagent includes its transcript and usage-record formats in its stability promise (lagent ADR-0023). gem-agent does not state whether its transcript format is part of its promise. agent-report becomes the second consumer after gem-usage-lens; whether to make the format a promise is gem-agent's decision, requested by issue if needed. nagent does not state it either; the same applies.
 - **darwin/arm64 only**: the runtimes are macOS-only, so the tool matches them. This is an exception to the util-series standard of four targets and is recorded in the series CLAUDE.md at integration.
 
+## Addendum A: comparing versions, and the first call's input (2026-12-04)
+
+> Status: draft (awaiting approval)
+> Origin: the comparison before and after nagent v0.8.0 (2026-12-04) and the maintainer's instruction (2026-12-04)
+
+### A.1 Problem Statement
+
+When the effect of a nagent improvement (nagent RFP addendum C) was checked in the field, this tool's output was not enough, and the maintainer wrote a one-line tally on the spot. Three things were needed:
+
+- Numbers split by the version that wrote each session.
+- The distribution of each session's first main call's input (the size of the fixed part carried before anything is done).
+- The cache rate of the main call right after MCP tools were loaded.
+
+A tally written on the spot counts a little differently each time, so whether it compares with the previous numbers is uncertain. And its output gets pasted without anyone checking that it holds no free text.
+
+### A.2 Functional Specification
+
+- **Split by version**:
+  - With a flag (for example `--by-version`; the design decides the name), sessions are split by the version written in their records, and the main items are shown for each.
+  - Items shown: the number of sessions, the first call's input distribution, the main calls' count, input and cache rate, the count and cache rate of calls right after a load, and the distribution of the main calls' wait.
+  - A version string is shown only when it has the shape of a version (for example `v0.8.0`); others are counted as "other".
+  - How a session whose version changed on resume is handled is decided in the design.
+- **The first call's input** (a new item): the distribution (p10, p50, p90) and count of the prompt tokens of each session's first main call. Shown without the version split too.
+- **Calls right after a load** (a new item): the count and cache rate of the main call right after MCP tools were loaded (`mcp_advertise`). Split by version, it compares versions whose loads change the declarations with versions whose loads do not.
+- **Output**: numbers and fixed words only, under the current rule, unchanged.
+- **Use in the field**: run one fixed command (for example `agent-report --runtime nagent --by-version`) and paste its output. The README says so.
+
+### A.3 Design Decisions
+
+- **Split by version**: the unit of comparison when checking an improvement's effect is the version. Splitting by period mixes both on the day versions were switched.
+- **Filter version strings by shape**: a version is a string from the records, so showing it as written would break the rule against showing free text. Only strings with a version's shape are shown.
+- **No reliance on the runtimes**: all three items can be counted from the current records. The runtimes are not asked to record more (§3, kept outside the runtimes).
+- **Out of scope**:
+  - Cost in money (gem-usage-lens's domain).
+  - Judging differences between versions as better or worse. This tool only sets the numbers side by side.
+
+### A.4 Development Plan
+
+- Before implementing, write how things are counted into the design: what the first call is, sessions whose version changed on resume, and what "right after a load" means. Pass one independent verification and get approval before implementing.
+- Tests use synthetic records only. On the maintainer's own records, the numbers must match an independently written script that counts the same way.
+- One independent verification before release.
+- Update the README (English and Japanese), CHANGELOG and AGENTS.md, and move the items into §2's list of items shown.
+
+### A.5 Dependencies and outlook
+
+**Dependencies (other repositories' decisions; not stages of this plan)**:
+
+- nagent has a proposal, in its RFP addendum D (2026-12-04, draft), to record for its own development the composition of the prefix, whether and why the prefix changed, and the model calls' times.
+- Once nagent emits them, whether this tool reads them is decided anew and written into this RFP. Until then this tool counts by its current inference. It does not ask nagent to record anything for this tool's sake (§3).
+
 ---
 
 ## Discussion Log
@@ -141,3 +191,4 @@ No external services. Two constraints:
 - **Independent verification of the nagent design (2026-11-30)**: one subagent, told to look for what is wrong, checked the plan against the three runtimes' writers and the real transcripts. Confirmed: nagent's injected notes have had their wording since its first commit and the `!` prefix is its only other injected user message; the timeout line, lane parsing, `/clear`, `mode_start` and the usage sources match gem-agent; lanes, retry records and `tool_args_invalid` exist from nagent's first release, dev builds included; `backend_kind` is on every real usage record; `tool_args_invalid` comes between the response and the call's result and names the first call awaiting it; `uses[].model` adds nothing `modelRe` does not already hold. Adopted: a call whose arguments did not parse carries no `args`, so a shell call among them was counted in the `other` lane — it is now in no lane (lagent had the same defect); `args_invalid` counts only calls to an offered tool, and `not_recorded` says gem-agent never records one and lagent before v0.34.2 did not; `uses` is the assignment at the session's start, which a resume does not rewrite, and says so; `error` is a cause gem-agent writes too, so it is a fix to gem-agent's count as well; the leak test plants the marker in `args_error` and `tool_args_invalid.reason`; a relative state-root variable and a variable left set for a test are described; the home directory is needed only where no variable moved the transcripts. Open: the real nagent transcripts hold no retry, resume, late-return note or refused call, so those paths are checked only on synthetic transcripts.
 - **Pre-release checks (2026-11-30)**: real nagent records were made in a separate state directory (`NAGENT_STATE_DIR`) from the maintainer's own configuration, without changing nagent: one session run and resumed, and one run whose main backend pointed at a closed port, which wrote four `model_retry` records with the cause `connection`. agent-report, reading them through the variable, matched a separate count on every item (sessions, resumes, turns, retries by cause, backoff, sessions recording, main calls, the resume row, calls and uses by backend kind) with no anomaly. A refused call with invalid arguments and a late-return note cannot be made on purpose, so they are checked on synthetic transcripts only. A subagent then reviewed the whole release diff, mutating the code in a copy: no high finding, no leak path. Adopted: `omitempty` dropped nagent's empty items, so they now use `omitzero` and print even when empty; a call whose arguments did not parse still widened its response to `other` in `multi_call_by_kind`, and now counts as a read (it ran nothing); `not_recorded.calls_without_usage` says that lagent and nagent write no usage record when an OpenAI-compatible server reports no token counts; the help names the state-root variables; tests now pin the order of `by_backend_kind` and the error when there is no home directory; "both runtimes" wording in this RFP.
   The second pass, on the fix alone, found that the fix itself was wrong for older lagent: before v0.34.2 a call whose arguments did not parse ran on empty arguments and left no refusal, so "ran nothing" did not hold. Reworked: only a `tool_args_invalid` record keeps a call from widening its response; a call's missing `args` reads as naming no lane (`unrecorded`), as the runtimes read an empty `access`, instead of being left out of the lanes; `calls_without_usage` is said for every runtime (gem-agent skips an empty usage the same way, though Vertex reports counts). Kept as it is, for the maintainer to decide separately: a call denied at the gate or by a hook, skipped, excluded, not advertised or refused at the ceiling still widens its response's kind (a call to an MCP tool that was never loaded makes its response `with_mcp_or_web` though it ran nothing). A third pass on the rework found only wording: the CHANGELOG now tells the eras of lagent apart and says that a shell call with empty arguments also has no `args` (in every runtime), and this list of what is kept names every refusal. A response whose calls were all refused counts as `read_only` with no seconds, which a test now pins.
+- **Comparing versions and the first call's input (addendum A, 2026-12-04)**: when the effect of nagent v0.8.0 was checked in the field, the maintainer wrote a one-line tally on the spot on top of this tool's output (numbers by version, the first call's input, the cache right after a load). The same day the maintainer asked for the requirements for advancing nagent's telemetry and decided that field numbers travel by pasting this tool's output. Addendum A replaces the on-the-spot tally with items of this tool. nagent's proposal to record more for its own development (nagent RFP addendum D) stands on nagent's own reasons and was not requested by this tool; whether to read those records is decided once nagent emits them.
