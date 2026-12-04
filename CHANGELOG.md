@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Documentation
+
+- README: `anomalies.files_without_header` is expected from nagent's
+  development measuring tools, whose header-less usage files let
+  gem-usage-lens count their cost; they are not agent use and must not be
+  deleted.
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed

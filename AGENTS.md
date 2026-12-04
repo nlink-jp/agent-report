@@ -84,6 +84,14 @@ whether they do, and gem-usage-lens is their other consumer.
   a session, turns or main calls. Any other header-less file stays
   `anomalies.files_without_header`. The worker's child sessions in the
   same directory carry a header and are ordinary sessions.
+- **nagent's measuring tools** (`tools/work/intakemeasure`,
+  `tools/work/mcpgroup-pick` in the nagent repository) write header-less
+  files of only `usage` records (sources `intake`, `main`) into nagent's
+  sessions, under project names of their own, so that gem-usage-lens
+  counts the paid calls. They are development measurements, not agent use:
+  they stay `anomalies.files_without_header` and out of the tokens — do
+  not widen `isIntake` to take them (it requires an `intake` record).
+  README tells the reader not to delete them.
 - **nagent's runbook and worker tools**: `runbook_options`,
   `propose_runbook`, and the worker child's `report_result` and
   `submit_task` are not Mutating (read-only kind); `save_runbook` waits
