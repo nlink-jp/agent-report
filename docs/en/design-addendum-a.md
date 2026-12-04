@@ -84,6 +84,7 @@ No new component. The existing ones gain:
 - **Order**: a JSON array, so the table prints in the same order.
   - By release number ascending (the three numbers `releaseRe` reads). Numbers compare by digit count, then character by character, so a number too large for `int` still has a place.
   - Within one release the tag itself comes first, then `git describe` output by its count of commits since the tag (compared the same way), then by the version string.
+  - A version with only `-dirty` added (`v0.8.0-dirty`, say) takes the tag's place and falls after the tag by the string, before `git describe` output (stated after the second, pre-release verification).
   - Then `dev`, `other` and `unrecorded`.
 - **Relation to today's items**: `versions` (sessions per header version) stays as it is. The total of `by_version`'s `sessions` can differ from `sessions.count` in both directions; the README says so.
   - Above: a session resumed by another version counts under each.
@@ -155,3 +156,18 @@ One subagent looked for errors in this design against RFP addendum A and the cur
 | 8 | Imprecise notes in 2.3 (untagged nagent, the condition for `by_prefix_age`) | low | Rewritten (2.3) |
 | 9 | Showing `dev` and `unrecorded` is a reading of the RFP's wording | low | Stated as a reading (1.2) |
 | 10 | Today's defect: `track` and `record` disagree on a `usage` whose `source` is the empty string; also the wording of 2.5 and the limit of a first call with no usage record | low | The defect is fixed in stage 1a (chapter 3); the wording fixed and the limit written (2.2, 2.5) |
+
+### Second pass: before release (2026-12-04)
+
+One subagent checked the implementation against this design. It reported 8 findings, all accepted.
+
+| # | Finding | Severity | Handling |
+|---|---|---|---|
+| 1 | A `usage` with wrongly typed fields (a number for `model`, say) was an unreadable line and out of `tokens`, yet a main call in `main_calls` and the new items, against 2.6. An older defect the new items inherited | low to medium | `track` now decodes as `record` does (one `fix:` commit, with a test) |
+| 2 | Two surviving mutants: marking a version on a call outside the period, and putting an untimed call into a version's wait | medium | Two tests added; both mutants are caught |
+| 3 | The test that the table carries the JSON's values compared no values | low | It now compares the rows' values |
+| 4 | The cross-version test did not look at the time tables | low | It now checks `by_idle` too |
+| 5 | In the README's table of items, the `by_version` row came before `anomalies` | low | Rows swapped |
+| 6 | The Japanese README said the totals do not match (the English: need not) | low | Reworded to "need not" |
+| 7 | AGENTS.md said three marks and listed four | low | Fixed |
+| 8 | The design did not place a version with only `-dirty` added | note | Added to 2.4 |

@@ -162,7 +162,7 @@ whether they do, and gem-usage-lens is their other consumer.
   for a tool gem-agent stops advertising — those calls sit in the time
   tables as plain misses (README says so).
 - **First call, after a load, by version** (RFP addendum A,
-  `docs/en/design-addendum-a.md`): three marks in `mainCallState`.
+  `docs/en/design-addendum-a.md`): four fields in `mainCallState`.
   `sawMain` is set by every main call, counted or not, so a session whose
   first call is before the period has no first call in it. `loaded` (an
   `mcp_advertise`) and `rebuilt` (start, compaction, resume, clear, reload,

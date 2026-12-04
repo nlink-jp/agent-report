@@ -97,8 +97,8 @@ zone). Then, per runtime:
 | `modes` | sessions that started with auto-approve or read-only (counted once per session, resumes included), mode changes |
 | `empty_model_responses` | model responses that came back empty |
 | `not_recorded` | facts the transcripts do not hold, each with the reason |
-| `by_version` | only with `--by-version`, after `anomalies`: one row per version — see below |
 | `anomalies` | unreadable directories, files and lines, missing headers, unsupported schema, unknown record kinds, unmatched tool results, approval decisions that name a call other than the one awaiting its result. Missing headers are expected from nagent's development measuring tools, run in its repository (`tools/work/`): they write their paid model calls' usage, with no header, into nagent's sessions so that gem-usage-lens counts the cost. Those calls are measurements, not agent use, so they are left out of the tokens and counted here; do not delete the files, or gem-usage-lens loses the cost |
+| `by_version` | only with `--by-version`, after `anomalies`: one row per version — see below |
 
 Strings from a transcript appear only when they belong to a closed set: an
 enumerated value the runtimes write, a known built-in tool name, or a
