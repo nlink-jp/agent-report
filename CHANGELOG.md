@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the call after a load repeats the one before it and is sorted by time.
   A session resumed by another build follows the build writing it; a
   nagent build whose version is not a release tag keeps the older rule.
+- Calls through nagent's `mcp_call` (v0.8.0) count as calls of the MCP tool
+  they reached — under `tools.mcp`, with their times — instead of as calls
+  to an unknown name. The approval records that name the tool now match the
+  call, so they no longer count as `anomalies.unmatched_decisions` and the
+  call's run time and the wait at the prompt are measured. A call that
+  reached no tool counts under `tools.builtin.mcp_call`; its record
+  `mcp_call_unresolved` is a known kind, and like an unparsable call it
+  does not change its response's kind. `mcp_call` is a `with_mcp_or_web`
+  call.
+- nagent's runbook tools (`runbook_options`, `propose_runbook`,
+  `save_runbook`) and the worker's `report_result` are known built-ins
+  instead of unknown names; `save_runbook` waits on the operator and is not
+  a read-only call.
 
 ## [0.4.0] - 2026-11-30
 

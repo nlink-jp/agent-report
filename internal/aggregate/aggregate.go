@@ -32,22 +32,33 @@ const Unrecorded = "unrecorded"
 var BuiltinTools = setOf(
 	"agent_info", "agentic_file_search", "ask_user", "datetime",
 	"delete_memory", "edit_file", "file_info", "find_tools", "list_files",
-	"list_tree", "load_skill", "mcp_load", "read_document", "read_file",
-	"render_diagram", "request_directory", "save_memory", "search_files",
-	"shell_exec", "show_image", "summarize_file", "view_image", "web_fetch",
-	"web_search", "write_file",
+	"list_tree", "load_skill", "mcp_call", "mcp_load", "propose_runbook",
+	"read_document", "read_file", "render_diagram", "report_result",
+	"request_directory", "runbook_options", "save_memory", "save_runbook",
+	"search_files", "shell_exec", "show_image", "summarize_file",
+	"view_image", "web_fetch", "web_search", "write_file",
 )
+
+// MCPCallName is nagent's built-in that calls an MCP tool by server and
+// tool (nagent v0.8.0, its design §18). The runtime routes the call to
+// the registered MCP tool before anything decides on it or runs it: the
+// records name that tool, and the result carries it as routed_to. A
+// call through it is counted as a call of the tool it reached; one that
+// reached none (no such server or tool, unreadable arguments, or a
+// process that ended first) as a call of mcp_call itself.
+const MCPCallName = "mcp_call"
 
 // readOnlyTools are the built-ins both runtimes declare as changing
 // nothing (their Mutating flag is false); the runtimes' flag decides, not
-// this tool. ask_user is left out: it waits on the operator, so it could
-// not run alongside anything. MCP tools and web_fetch / web_search are
+// this tool. ask_user and nagent's save_runbook are left out: they wait
+// on the operator, so they could not run alongside anything. MCP tools and web_fetch / web_search are
 // flagged mutating in the runtimes and form their own kind of call.
 var readOnlyTools = setOf(
 	"agent_info", "agentic_file_search", "datetime", "file_info",
 	"find_tools", "list_files", "list_tree", "load_skill", "mcp_load",
-	"read_document", "read_file", "render_diagram", "search_files",
-	"show_image", "summarize_file", "view_image",
+	"propose_runbook", "read_document", "read_file", "render_diagram",
+	"report_result", "runbook_options", "search_files", "show_image",
+	"summarize_file", "view_image",
 )
 
 // The kinds of a response with several calls (CallGroup).
@@ -70,7 +81,7 @@ var knownKinds = setOf(
 	"tool_late_return", "tool_excluded", "tool_not_advertised",
 	"tool_skipped", "assistant_empty", "riskbook_update",
 	"connection_lost", "window_full", "library_log", "model_retry",
-	"tool_args_invalid",
+	"tool_args_invalid", "mcp_call_unresolved",
 )
 
 var (
@@ -262,9 +273,13 @@ type pendingCall struct {
 	kind      string    // groupReadOnly, groupMCPOrWeb or groupOther
 	decidedAt time.Time // its last approval decision; zero when none
 	notRun    bool      // denied, or skipped before it ran
-	// argsRefused: the runtime answered it without running because its
-	// arguments did not parse (tool_args_invalid).
-	argsRefused bool
+	// refused: the runtime answered it without running because its
+	// arguments did not parse (tool_args_invalid), or because a call
+	// through mcp_call named no tool (mcp_call_unresolved).
+	refused bool
+	// uncounted: a call through mcp_call in the period, counted when its
+	// result says which tool it reached.
+	uncounted bool
 }
 
 // groupSum accumulates a CallGroup before rounding.
@@ -310,6 +325,9 @@ type message struct {
 	Role      string          `json:"role"`
 	Content   json.RawMessage `json:"content"`
 	ToolCalls []toolCall      `json:"tool_calls"`
+	// RoutedTo is the MCP tool a call through mcp_call reached (nagent
+	// v0.8.0), on its result. It is read only as an MCP tool name.
+	RoutedTo string `json:"routed_to"`
 }
 
 // text returns a raw JSON string value, or "" for anything else.
@@ -475,8 +493,18 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		}
 		if p := s.decided(d.Name); p != nil {
 			p.notRun = true
-			p.argsRefused = r.Kind == "tool_args_invalid"
+			p.refused = r.Kind == "tool_args_invalid"
 		}
+	case "mcp_call_unresolved":
+		// nagent answered a call through mcp_call that named no tool,
+		// without running anything. The record carries only what the
+		// model wrote, never read here, and no name: it speaks for the
+		// first call awaiting its result when that is mcp_call.
+		if len(s.pending) == 0 || s.pending[0].name != MCPCallName {
+			rt.Anomalies.UnmatchedDecisions++
+			return
+		}
+		s.pending[0].notRun, s.pending[0].refused = true, true
 	case "round_intervention":
 		var d struct {
 			Trigger string `json:"trigger"`
@@ -510,11 +538,35 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 // decide on a call just before running it, so it is the first call still
 // awaiting its result. Any other name is counted as an anomaly.
 func (s *sessionState) decided(name string) *pendingCall {
-	if len(s.pending) == 0 || s.pending[0].name != name {
+	if len(s.pending) == 0 || !speaksFor(s.pending[0].name, name) {
 		s.a.rt.Anomalies.UnmatchedDecisions++
 		return nil
 	}
 	return &s.pending[0]
+}
+
+// speaksFor reports whether a record naming name speaks for a call made
+// under call. A call through mcp_call is routed to an MCP tool before
+// anything decides on it, so its records name that tool; it never
+// reaches a built-in.
+func speaksFor(call, name string) bool {
+	if call == name {
+		return true
+	}
+	_, isMCP := mcpServer(name)
+	return call == MCPCallName && isMCP
+}
+
+// dropPending forgets the calls still awaiting a result — only a dead
+// process leaves any — and counts a call through mcp_call among them as
+// one of mcp_call: it reached no tool anyone can name.
+func (s *sessionState) dropPending() {
+	for _, p := range s.pending {
+		if p.uncounted {
+			s.a.countCall(toolCall{Name: MCPCallName})
+		}
+	}
+	s.pending = s.pending[:0]
 }
 
 // since is the seconds from where the call's current stretch began — its
@@ -554,15 +606,19 @@ func (s *sessionState) message(r transcript.Record, m message, counted bool) {
 		}
 		// The runtimes answer every call, even an interrupted one; only
 		// a dead process leaves results missing, and that group is dropped.
-		s.pending = s.pending[:0]
+		s.dropPending()
 		s.group = nil
 		s.prevTS = r.TS
 		for _, c := range m.ToolCalls {
-			k := callKind(c, s.laneDefaultRead)
-			s.pending = append(s.pending, pendingCall{name: c.Name, counted: counted, kind: k})
-			if counted {
+			p := pendingCall{name: c.Name, counted: counted, kind: callKind(c, s.laneDefaultRead)}
+			switch {
+			case !counted:
+			case c.Name == MCPCallName:
+				p.uncounted = true
+			default:
 				a.countCall(c)
 			}
+			s.pending = append(s.pending, p)
 		}
 		if len(m.ToolCalls) > 1 {
 			// The kind is settled as the results arrive: a call the
@@ -589,8 +645,15 @@ func (s *sessionState) message(r transcript.Record, m message, counted bool) {
 			run = 0
 		}
 		s.prevTS = r.TS
+		name := call.name
+		if _, isMCP := mcpServer(m.RoutedTo); isMCP && call.name == MCPCallName {
+			name = m.RoutedTo
+		}
+		if call.uncounted {
+			a.countCall(toolCall{Name: name})
+		}
 		if g := s.group; g != nil {
-			if !call.argsRefused {
+			if !call.refused {
 				g.kind = widerKind(g.kind, call.kind)
 			}
 			g.calls++
@@ -606,9 +669,9 @@ func (s *sessionState) message(r transcript.Record, m message, counted bool) {
 		if !call.counted || !counted {
 			return
 		}
-		a.recordElapsed(call.name, sec)
+		a.recordElapsed(name, sec)
 		if !call.notRun {
-			a.recordRun(call.name, run)
+			a.recordRun(name, run)
 		}
 		if call.name == "shell_exec" && timedOut(text(m.Content)) {
 			rt.Shell.Timeouts++
@@ -635,6 +698,7 @@ func (s *sessionState) endTurn() {
 
 func (s *sessionState) finish() {
 	s.endTurn()
+	s.dropPending()
 	if s.sawUsage {
 		s.a.maxPrompt = append(s.a.maxPrompt, float64(s.maxPrompt))
 	}
@@ -691,7 +755,7 @@ func callKind(c toolCall, laneDefaultRead bool) string {
 			return groupReadOnly
 		}
 		return groupOther
-	case c.Name == "web_fetch" || c.Name == "web_search":
+	case c.Name == "web_fetch" || c.Name == "web_search" || c.Name == MCPCallName:
 		return groupMCPOrWeb
 	default:
 		return groupOther

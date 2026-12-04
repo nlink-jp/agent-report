@@ -75,6 +75,9 @@ whether they do, and gem-usage-lens is their other consumer.
   character-set pattern, or passing an unknown lane through, makes it fail.
 - **New runtime record kinds** show up as `anomalies.unknown_record_kinds`;
   add the kind to `knownKinds` (and count it if it matters).
+- **nagent's runbook tools**: `runbook_options`, `propose_runbook` and
+  `report_result` are not Mutating (read-only kind); `save_runbook` waits
+  on the operator like `ask_user` and is left out of `readOnlyTools`.
 - **New built-in tools** in either runtime show up as
   `tools.unknown_name_calls`; add the name to `BuiltinTools`. Models also
   invent names (`default_api:write_file`, `mcp__web-fetch` with no tool) —
@@ -137,6 +140,18 @@ whether they do, and gem-usage-lens is their other consumer.
   record is written at start). No record exists for lagent's `mcp_load` or
   for a tool gem-agent stops advertising — those calls sit in the time
   tables as plain misses (README says so).
+- **nagent's `mcp_call`** (from v0.8.0, its design §18): the runtime routes
+  the call to the registered MCP tool before anything decides on it, so
+  `gate_decision` / `auto_decision` / refusals name the MCP tool while the
+  assistant message keeps `mcp_call`; the result carries it as
+  `routed_to`. `speaksFor` lets a record naming an MCP tool speak for a
+  pending `mcp_call` (never for a built-in). The call is counted at its
+  result (`uncounted`), as the tool `routed_to` names when that is an MCP
+  name; with no such name — `mcp_call_unresolved` (no server or tool,
+  arguments not an object; carries only model text and no name, so it is
+  matched to a pending `mcp_call` and never read), `tool_args_invalid`, or
+  no result before the next response or the end (`dropPending`) — as
+  `mcp_call`. Its kind is `with_mcp_or_web`; both refusals set `refused`.
 - **nagent is its own runtime**, not a gem-agent: its versions are a
   separate series (v0.1.x), so every version check is per runtime —
   `laneDefaultRead` and `recordsRetries` are true for every nagent build,

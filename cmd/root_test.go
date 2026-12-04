@@ -176,6 +176,15 @@ func plantTranscripts(t *testing.T) string {
 		`{"ts":"2026-10-29T12:00:07Z","kind":"resumed","data":{"version":"v0.1.4"}}`,
 		`{"ts":"2026-10-29T12:00:08Z","kind":"message","data":{"role":"user","content":"nagent: this session was resumed on ` + marker + `"}}`,
 		`{"ts":"2026-10-29T12:00:09Z","kind":"message","data":{"role":"user","content":"note from nagent: the ` + marker + ` call abandoned"}}`,
+		// v0.8.0's mcp_call: the model's server and tool, the record of one
+		// that reached nothing, and the name the runtime routed one to.
+		`{"ts":"2026-10-29T12:00:10Z","kind":"message","data":{"role":"assistant","tool_calls":[` +
+			`{"id":"m1","name":"mcp_call","args":{"server":"` + marker + `","tool":"` + marker + `","arguments":{"q":"` + marker + `"}}},` +
+			`{"id":"m2","name":"mcp_call","args":{"server":"` + marker + `","tool":"` + marker + `"}}]}}`,
+		`{"ts":"2026-10-29T12:00:11Z","kind":"mcp_call_unresolved","data":{"server":"` + marker + `","tool":"` + marker + `","reason":"` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:12Z","kind":"message","data":{"role":"tool","tool_name":"mcp_call","tool_call_id":"m1","content":"error: no MCP server ` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:13Z","kind":"gate_decision","data":{"decision":"approved","source":"operator","name":"mcp__` + marker + ` server__q","detail":"` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:14Z","kind":"message","data":{"role":"tool","tool_name":"mcp_call","routed_to":"mcp__` + marker + ` server__q","tool_call_id":"m2","content":"` + marker + `"}}`,
 	}
 	if err := os.WriteFile(filepath.Join(ndir, marker+".jsonl"), []byte(strings.Join(nlines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -226,6 +235,9 @@ func TestReportCounts(t *testing.T) {
 	if m := n.Uses["main"]; m.ByKind["openai"] != 1 || m.Models["other"] != 1 || n.Uses["other"].ByKind["other"] != 1 ||
 		n.TokensByBackendKind["openai"].Calls != 2 || len(n.MainCalls.ByBackendKind) != 4 {
 		t.Errorf("nagent uses %+v, tokens by kind %+v, main calls by kind %+v", n.Uses, n.TokensByBackendKind, n.MainCalls.ByBackendKind)
+	}
+	if n.Tools.MCP.Calls != 1 || n.Tools.Builtin["mcp_call"].Calls != 1 || n.Tools.UnknownNameCalls != 0 {
+		t.Errorf("nagent tools = %+v; want the routed call under mcp and the unresolved one under mcp_call", n.Tools)
 	}
 	if g.Uses != nil || g.TokensByBackendKind != nil || l.Uses != nil {
 		t.Error("a gem-agent or lagent report carries nagent's items")
