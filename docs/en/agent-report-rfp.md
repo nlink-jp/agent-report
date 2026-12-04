@@ -13,7 +13,7 @@ When a third party who uses gem-agent, lagent or nagent (the runtime that unites
 
 ```
 agent-report [--runtime gem-agent|lagent|nagent|all] [--since <period>] [--json]
-             [--mcp-names] [--sessions-dir <path>]
+             [--mcp-names] [--by-version] [--sessions-dir <path>]
 ```
 
 | Flag | Default | Meaning |
@@ -22,6 +22,7 @@ agent-report [--runtime gem-agent|lagent|nagent|all] [--since <period>] [--json]
 | `--since` | `30d` | Period (`30d`, `2026-09-01`, `all`) |
 | `--json` | off | Emit JSON instead of the human-readable table |
 | `--mcp-names` | off | Include per-MCP-server call counts (Phase 2) |
+| `--by-version` | off | Split the main calls by the version that wrote them (addendum A) |
 | `--sessions-dir` | each runtime's default | Read transcripts from another place (only with a single `--runtime`) |
 
 Default transcript locations:
@@ -42,6 +43,8 @@ Each runtime moves its state root with an environment variable (`GEMAGENT_STATE_
   - Maximum prompt tokens per session, cache ratio, compaction count
   - Calls and tokens per model
   - The main loop's model calls one at a time: the wait of each, the time lost to retries, and calls, prompt and cached tokens, cache hits and waits by prompt size, by what reset the prompt, and by how long ago the call before ended and started
+  - The distribution of each session's first main call's input (p10 / p50 / p90 / max), and the main call right after MCP tools were loaded (addendum A)
+  - Only with `--by-version`: the main numbers above split by the version that wrote each call (addendum A)
   - Backoff retries of model calls by status, by kind of call and by model, and how many sessions come from a build that records them
   - Calls and duration (p50 / p90 / max) per built-in tool, both from the call's start and from its last approval decision
   - How long approval prompts waited for the operator
@@ -90,6 +93,7 @@ None. Go standard library only; no network access.
 - Execution time apart from approval waits, the operator's wait at the prompt, and the kinds of responses with several calls (added 2026-11-03; see the Discussion Log)
 - The main loop's model calls one at a time, tokens per model, and retries (added 2026-11-13; see the Discussion Log)
 - nagent, the runtimes' state-root variables, and refused calls with invalid arguments (added 2026-11-30; see the Discussion Log)
+- Comparing versions, the first call's input, and the calls right after a load (added 2026-12-04; addendum A)
 
 ### Phase 3: Release
 
@@ -118,7 +122,7 @@ No external services. Two constraints:
 
 ## Addendum A: comparing versions, and the first call's input (2026-12-04)
 
-> Status: approved (2026-12-04)
+> Status: approved (2026-12-04); implemented (moved into §2 and §4)
 > Origin: the comparison before and after nagent v0.8.0 (2026-12-04) and the maintainer's instruction (2026-12-04)
 
 ### A.1 Problem Statement
