@@ -43,6 +43,7 @@ signed and Apple-notarized.
 agent-report                          # all three runtimes, last 30 days, as a table
 agent-report --runtime lagent --since all
 agent-report --json > report.json     # the same items as JSON
+agent-report --runtime nagent --by-version   # compare versions: paste this output
 agent-report version                  # same as --version
 ```
 
@@ -52,6 +53,7 @@ agent-report version                  # same as --version
 | `--since <n>d\|YYYY-MM-DD\|all` | `30d` | Period to count (a date is midnight in your local time) |
 | `--json` | off | Emit JSON instead of the table |
 | `--mcp-names` | off | Include call counts per MCP server name |
+| `--by-version` | off | Add `by_version`: the main calls split by the version that wrote them |
 | `--sessions-dir <path>` | each runtime's default | Read transcripts from another directory (single `--runtime` only) |
 | `--version` | | Print the version |
 
@@ -95,6 +97,7 @@ zone). Then, per runtime:
 | `modes` | sessions that started with auto-approve or read-only (counted once per session, resumes included), mode changes |
 | `empty_model_responses` | model responses that came back empty |
 | `not_recorded` | facts the transcripts do not hold, each with the reason |
+| `by_version` | only with `--by-version`, after `anomalies`: one row per version — see below |
 | `anomalies` | unreadable directories, files and lines, missing headers, unsupported schema, unknown record kinds, unmatched tool results, approval decisions that name a call other than the one awaiting its result. Missing headers are expected from nagent's development measuring tools, run in its repository (`tools/work/`): they write their paid model calls' usage, with no header, into nagent's sessions so that gem-usage-lens counts the cost. Those calls are measurements, not agent use, so they are left out of the tokens and counted here; do not delete the files, or gem-usage-lens loses the cost |
 
 Strings from a transcript appear only when they belong to a closed set: an
@@ -174,6 +177,21 @@ and every row is printed even when empty:
   cached count at all, which reads as a miss, so look at its hits apart from
   Vertex's.
 
+Two more items cut across those tables rather than sharing their calls out:
+
+- `first_call_prompt_tokens` — the prompt of each session's first main call
+  (n / p10 / p50 / p90 / max): what a session carries before anything is
+  done, plus your first message. It is the session's own first call, so a
+  session whose first call came before the period is not in it. A first
+  call the runtime wrote no usage record for (it gave up after its last
+  retry, or the server returned no token counts) is invisible, and the
+  second call stands in for it.
+- `after_mcp_load` — the main call right after MCP tools were loaded, when
+  nothing else (a compaction, resume, clear, reload or directory grant)
+  rebuilt the prompt since the call before. Comparing it across versions
+  shows whether a load still cost the cache. lagent writes no load record,
+  so it shows 0.
+
 These tables show how hits and misses fall; they do not say why. The
 providers do not document how long a cached prompt is kept, and a miss in a
 late row and a miss in an early one are both just misses. Three things the
@@ -207,6 +225,27 @@ record for it. Only a retry's cause (an HTTP status, `connection` for a dropped 
 to an OpenAI-compatible server, or `error`), the kind of call and the model
 are read; nothing else of the record is printed.
 
+### Comparing versions (`--by-version`)
+
+To check whether a new runtime version changed cost or cache use, run one
+command and paste its output:
+
+```sh
+agent-report --runtime nagent --by-version
+```
+
+`by_version` has one row per runtime version: its sessions, first-call
+prompt (as above), main calls with their prompt, cached tokens, hits and
+`cached_share`, `after_mcp_load`, and the wait of its calls. Each call goes
+under the version of the build writing the session when it was made — the
+header's, then each resume's — so a session resumed by another version
+counts under each. That is why the rows' `sessions` need not add up to
+`sessions.count`: above it for resumed sessions, below it for sessions with
+no main call's usage in the period. Versions show as in `versions` (a
+release tag or `git describe` output; else `dev`, `other`, `unrecorded`),
+oldest release first. With the flag and nothing to count, `by_version` is
+an empty list.
+
 The table and `--json` are drawn from the same data; the table is the JSON
 laid out as indented lines.
 
@@ -225,6 +264,7 @@ make vuln     # govulncheck
 ## Documents
 
 - [RFP](docs/en/agent-report-rfp.md) — the specification and the decisions behind it
+- [Design: comparing versions](docs/en/design-addendum-a.md) — how `--by-version`, `first_call_prompt_tokens` and `after_mcp_load` count
 
 ## License
 

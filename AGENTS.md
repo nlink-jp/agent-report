@@ -28,7 +28,7 @@ internal/aggregate/report.go  the report's shape — field order is print order
 internal/aggregate/aggregate.go  counting; the closed sets live here
 internal/aggregate/maincalls.go  main_calls and retries, with their buckets
 internal/render/              JSON, and the table drawn by walking that JSON
-docs/{en,ja}/    RFP
+docs/{en,ja}/    RFP; design-addendum-a (--by-version, first call, after load)
 scripts/         codesign / notarize / brew — vendored byte-identical
                  from nlink-jp/.github templates; do not edit here
 ```
@@ -161,6 +161,18 @@ whether they do, and gem-usage-lens is their other consumer.
   record is written at start). No record exists for lagent's `mcp_load` or
   for a tool gem-agent stops advertising — those calls sit in the time
   tables as plain misses (README says so).
+- **First call, after a load, by version** (RFP addendum A,
+  `docs/en/design-addendum-a.md`): three marks in `mainCallState`.
+  `sawMain` is set by every main call, counted or not, so a session whose
+  first call is before the period has no first call in it. `loaded` (an
+  `mcp_advertise`) and `rebuilt` (start, compaction, resume, clear, reload,
+  a granted directory) are lowered at every main call, counted or not, and
+  never by a call of another use. `writer` follows the build writing the
+  session like `loadDeclares`: a `resumed` with no version is
+  `unrecorded`, one whose JSON is broken keeps the version before.
+  `isMain` is the one rule for whether a usage record is the main loop's
+  (absent `source` or `main`); an empty `source` is not. `by_version` is
+  nil without the flag (left out) and an empty list with it.
 - **nagent's `mcp_call`** (from v0.8.0, its design §18): the runtime routes
   the call to the registered MCP tool before anything decides on it, so
   `gate_decision` / `auto_decision` / refusals name the MCP tool while the
@@ -222,3 +234,4 @@ whether they do, and gem-usage-lens is their other consumer.
 ## Design reference
 
 - RFP: `docs/en/agent-report-rfp.md` (`docs/ja/agent-report-rfp.ja.md`)
+- Design for RFP addendum A: `docs/en/design-addendum-a.md` (`docs/ja/design-addendum-a.ja.md`)

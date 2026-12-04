@@ -2,6 +2,9 @@ package aggregate
 
 import (
 	"encoding/json"
+	"regexp"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/nlink-jp/agent-report/internal/transcript"
@@ -142,14 +145,129 @@ type callSums struct {
 	backoffSec                   float64
 	bySize, reset, byIdle, byAge map[string]*cellSum
 	byKind                       map[string]*cellSum
+	first                        []float64
+	afterLoad                    cellSum
+	byVersion                    map[string]*versionSum
+}
+
+// versionSum accumulates one VersionRow.
+type versionSum struct {
+	sessions  int
+	first     []float64
+	calls     cellSum
+	wait      []float64
+	afterLoad cellSum
 }
 
 func newCallSums() callSums {
 	return callSums{
 		bySize: map[string]*cellSum{}, reset: map[string]*cellSum{},
 		byIdle: map[string]*cellSum{}, byAge: map[string]*cellSum{},
-		byKind: map[string]*cellSum{},
+		byKind: map[string]*cellSum{}, byVersion: map[string]*versionSum{},
 	}
+}
+
+func (c *callSums) version(v string) *versionSum {
+	e := c.byVersion[v]
+	if e == nil {
+		e = &versionSum{}
+		c.byVersion[v] = e
+	}
+	return e
+}
+
+// drawCell draws a cellSum as one row named bucket.
+func drawCell(c *cellSum, bucket string) CallCell {
+	return CallCell{
+		Bucket: bucket, Calls: c.calls, Prompt: c.prompt, Cached: c.cached, HitCalls: c.hits,
+		WaitSecHit: dist(c.hitWait), WaitSecMiss: dist(c.missWait),
+	}
+}
+
+// afterMCPLoad is the bucket of MainCalls.AfterMCPLoad.
+const afterMCPLoad = "after_mcp_load"
+
+// versionRows draws ByVersion in versionLess order; never nil.
+func (c *callSums) versionRows() []VersionRow {
+	names := make([]string, 0, len(c.byVersion))
+	for v := range c.byVersion {
+		names = append(names, v)
+	}
+	sort.Slice(names, func(i, j int) bool { return versionLess(names[i], names[j]) })
+	rows := make([]VersionRow, 0, len(names))
+	for _, v := range names {
+		e := c.byVersion[v]
+		share := 0.0
+		if e.calls.prompt > 0 {
+			share = round(float64(e.calls.cached)/float64(e.calls.prompt), 3)
+		}
+		rows = append(rows, VersionRow{
+			Version: v, Sessions: e.sessions, FirstCallPromptTokens: spread(e.first),
+			MainCalls: e.calls.calls, Prompt: e.calls.prompt, Cached: e.calls.cached,
+			HitCalls: e.calls.hits, CachedShare: share,
+			AfterMCPLoad: drawCell(&e.afterLoad, afterMCPLoad), WaitSec: dist(e.wait),
+		})
+	}
+	return rows
+}
+
+// describeRe reads the commits-since-tag count of git describe output.
+var describeRe = regexp.MustCompile(`^-(\d+)-g`)
+
+// versionLess orders ByVersion: releases by their numbers, a tag before
+// the builds after it and those by how many commits after it, then dev,
+// other and unrecorded. Numbers compare as digit strings, so one too
+// large for an int still has a place; equal places fall to the string.
+func versionLess(a, b string) bool {
+	ma, mb := releaseRe.FindStringSubmatch(a), releaseRe.FindStringSubmatch(b)
+	ra, rb := versionRank(a, ma), versionRank(b, mb)
+	if ra != rb {
+		return ra < rb
+	}
+	if ma != nil {
+		for i := 1; i <= 3; i++ {
+			if c := numCompare(ma[i], mb[i]); c != 0 {
+				return c < 0
+			}
+		}
+		da, db := describeRe.FindStringSubmatch(ma[4]), describeRe.FindStringSubmatch(mb[4])
+		switch {
+		case da == nil && db != nil:
+			return true
+		case da != nil && db == nil:
+			return false
+		case da != nil:
+			if c := numCompare(da[1], db[1]); c != 0 {
+				return c < 0
+			}
+		}
+	}
+	return a < b
+}
+
+// versionRank places a version's kind: a release, dev, other, unrecorded.
+func versionRank(v string, m []string) int {
+	switch {
+	case m != nil:
+		return 0
+	case v == "dev":
+		return 1
+	case v == Other:
+		return 2
+	}
+	return 3
+}
+
+// numCompare compares two digit strings as numbers.
+func numCompare(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		if len(a) < len(b) {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(a, b)
 }
 
 func cell(m map[string]*cellSum, key string) *cellSum {
@@ -195,16 +313,18 @@ func (c *callSums) result(withKind bool) MainCalls {
 		byKind = table(c.byKind, backendKindOrder)
 	}
 	return MainCalls{
-		ByBackendKind:  byKind,
-		Calls:          c.calls,
-		WaitSec:        dist(c.wait),
-		WaitSecTotal:   round(c.waitTotal, 1),
-		CallsWithRetry: c.withRetry,
-		RetrySecTotal:  round(c.retryTotal, 1),
-		ByPromptSize:   table(c.bySize, sizes),
-		AfterReset:     table(c.reset, resetOrder),
-		ByIdle:         table(c.byIdle, gaps),
-		ByPrefixAge:    table(c.byAge, gaps),
+		ByBackendKind:         byKind,
+		FirstCallPromptTokens: spread(c.first),
+		AfterMCPLoad:          drawCell(&c.afterLoad, afterMCPLoad),
+		Calls:                 c.calls,
+		WaitSec:               dist(c.wait),
+		WaitSecTotal:          round(c.waitTotal, 1),
+		CallsWithRetry:        c.withRetry,
+		RetrySecTotal:         round(c.retryTotal, 1),
+		ByPromptSize:          table(c.bySize, sizes),
+		AfterReset:            table(c.reset, resetOrder),
+		ByIdle:                table(c.byIdle, gaps),
+		ByPrefixAge:           table(c.byAge, gaps),
 	}
 }
 
@@ -231,6 +351,17 @@ type mainCallState struct {
 	// follows the last writer: a resume by an older build brings the
 	// old loads back.
 	loadDeclares bool
+	// writer is the version of the build now writing this session, as
+	// Versions shows it; it follows the last writer like loadDeclares.
+	writer string
+	// wroteIn holds the versions that wrote a main call in the period.
+	wroteIn map[string]bool
+	// sawMain: the session has shown a main call, in the period or not.
+	sawMain bool
+	// loaded: MCP tools were loaded since the last main call; rebuilt:
+	// something else rebuilt the prompt since then (or the session
+	// started), so the next call is not one right after a load alone.
+	loaded, rebuilt bool
 }
 
 // moveStart marks t as the end of the work before the next model call.
@@ -249,6 +380,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		s.moveStart(r.TS)
 	case "compaction":
 		s.reset = resetCompaction
+		s.rebuilt = true
 		s.moveStart(r.TS)
 	case "round_intervention":
 		// Written after the review and after the operator answered the
@@ -257,6 +389,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		s.moveStart(r.TS)
 	case "resumed":
 		s.reset = resetResume
+		s.rebuilt = true
 		var d struct {
 			Version string `json:"version"`
 		}
@@ -265,14 +398,18 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 				s.recording = true
 			}
 			s.loadDeclares = loadDeclares(s.a.name, d.Version)
+			s.writer = version(d.Version)
 		}
 	case "clear":
 		s.reset = resetClear
+		s.rebuilt = true
 	case "mcp_advertise":
+		s.loaded = true
 		if s.loadDeclares {
 			s.declared()
 		}
 	case "mcp_reload", "skills_reload":
+		s.rebuilt = true
 		s.declared()
 	case "added_directories":
 		// The record is also written at start and after /clear, where it
@@ -281,6 +418,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		var d map[string]json.RawMessage
 		if json.Unmarshal(r.Data, &d) == nil {
 			if _, ok := d["granted"]; ok {
+				s.rebuilt = true
 				s.declared()
 			}
 		}
@@ -333,6 +471,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		if counted {
 			s.mainCall(r.TS, closedSet(u.BackendKind, backendKinds), u.Prompt, u.Cached)
 		}
+		s.sawMain, s.loaded, s.rebuilt = true, false, false
 		s.prevMainStart, s.prevMainEnd, s.reset = s.callStart, r.TS, ""
 		s.moveStart(r.TS)
 	}
@@ -375,6 +514,30 @@ func (s *sessionState) mainCall(ts time.Time, kind string, prompt, cached int) {
 	hit := prompt > 0 && cached*2 >= prompt
 	cell(c.bySize, sizeBucket(prompt)).add(prompt, cached, hit, timed, wait)
 	cell(c.byKind, kind).add(prompt, cached, hit, timed, wait)
+
+	first := !s.sawMain
+	afterLoad := s.loaded && !s.rebuilt
+	if first {
+		c.first = append(c.first, float64(prompt))
+	}
+	if afterLoad {
+		c.afterLoad.add(prompt, cached, hit, timed, wait)
+	}
+	v := c.version(s.writer)
+	if s.wroteIn == nil {
+		s.wroteIn = map[string]bool{}
+	}
+	s.wroteIn[s.writer] = true
+	v.calls.add(prompt, cached, hit, timed, wait)
+	if timed {
+		v.wait = append(v.wait, wait)
+	}
+	if first {
+		v.first = append(v.first, float64(prompt))
+	}
+	if afterLoad {
+		v.afterLoad.add(prompt, cached, hit, timed, wait)
+	}
 	switch {
 	case s.reset != "":
 		cell(c.reset, s.reset).add(prompt, cached, hit, timed, wait)

@@ -156,8 +156,9 @@ func callsWithoutUsage(runtime string) string {
 
 // Options steer what is counted.
 type Options struct {
-	Since    time.Time // zero = all time
-	MCPNames bool
+	Since     time.Time // zero = all time
+	MCPNames  bool
+	ByVersion bool // build Runtime.ByVersion
 }
 
 // Aggregator accumulates one runtime.
@@ -341,6 +342,8 @@ func (a *Aggregator) Add(f transcript.File) {
 	s.reset = resetStart
 	s.recording = recordsRetries(a.name, f.Header.Version)
 	s.loadDeclares = loadDeclares(a.name, f.Header.Version)
+	s.writer = version(f.Header.Version)
+	s.rebuilt = true // the first call is never one right after a load
 	for _, r := range f.Records {
 		s.record(r, a.inPeriod(r.TS))
 	}
@@ -753,6 +756,9 @@ func (s *sessionState) finish() {
 	if s.recording {
 		s.a.rt.Retries.SessionsRecording++
 	}
+	for v := range s.wroteIn {
+		s.a.calls.version(v).sessions++
+	}
 }
 
 func (a *Aggregator) countCall(c toolCall) {
@@ -936,6 +942,9 @@ func (a *Aggregator) Result() Runtime {
 	rt.Tools.MCP.RunSec = dist(a.mcpRun)
 	rt.Approvals.Gate.OperatorWaitSec = dist(a.wait)
 	rt.MainCalls = a.calls.result(rt.Uses != nil)
+	if a.opts.ByVersion {
+		rt.ByVersion = a.calls.versionRows()
+	}
 	rt.Retries.BackoffSecTotal = round(a.calls.backoffSec, 1)
 	rt.Tools.MultiCallByKind = make(map[string]CallGroup, len(a.groups))
 	for kind, g := range a.groups {
@@ -1002,6 +1011,18 @@ func dist(v []float64) Dist {
 		return s[max(int(math.Ceil(p*float64(len(s))))-1, 0)]
 	}
 	return Dist{N: len(s), P50: round(rank(0.5), 1), P90: round(rank(0.9), 1), Max: round(s[len(s)-1], 1)}
+}
+
+func spread(v []float64) Spread {
+	if len(v) == 0 {
+		return Spread{}
+	}
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	rank := func(p float64) float64 {
+		return s[max(int(math.Ceil(p*float64(len(s))))-1, 0)]
+	}
+	return Spread{N: len(s), P10: round(rank(0.1), 1), P50: round(rank(0.5), 1), P90: round(rank(0.9), 1), Max: round(s[len(s)-1], 1)}
 }
 
 func round(x float64, places int) float64 {

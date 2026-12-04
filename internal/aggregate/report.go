@@ -54,6 +54,10 @@ type Runtime struct {
 	EmptyModelResponses int                    `json:"empty_model_responses"`
 	NotRecorded         map[string]string      `json:"not_recorded"` // item → why it is absent
 	Anomalies           Anomalies              `json:"anomalies"`
+	// ByVersion is filled only with --by-version: nil otherwise, and left
+	// out; with the flag an empty list still prints, so "no rows" reads
+	// apart from "not asked for" or an older agent-report.
+	ByVersion []VersionRow `json:"by_version,omitzero"`
 }
 
 // Sessions counts transcripts with activity in the period.
@@ -68,6 +72,38 @@ type Dist struct {
 	P50 float64 `json:"p50"`
 	P90 float64 `json:"p90"`
 	Max float64 `json:"max"`
+}
+
+// Spread is a distribution summary with its lower tail: the smallest
+// values of the first call's prompt are the fixed part every session
+// carries before anything is done. Ranks are taken as in Dist.
+type Spread struct {
+	N   int     `json:"n"`
+	P10 float64 `json:"p10"`
+	P50 float64 `json:"p50"`
+	P90 float64 `json:"p90"`
+	Max float64 `json:"max"`
+}
+
+// VersionRow is the main calls one runtime version wrote. Each record of
+// a session belongs to the build writing the session at that point: the
+// header's version, then each resume's. Sessions counts the sessions in
+// which this version wrote a main call in the period, so a session
+// resumed by another version counts under each, and a session with no
+// main call's usage in the period under none: the rows need not add up to
+// sessions.count. Version is a release tag or git describe output, or
+// dev, other or unrecorded, as in Versions.
+type VersionRow struct {
+	Version               string   `json:"version"`
+	Sessions              int      `json:"sessions"`
+	FirstCallPromptTokens Spread   `json:"first_call_prompt_tokens"`
+	MainCalls             int      `json:"main_calls"`
+	Prompt                int      `json:"prompt"`
+	Cached                int      `json:"cached"`
+	HitCalls              int      `json:"hit_calls"`
+	CachedShare           float64  `json:"cached_share"`
+	AfterMCPLoad          CallCell `json:"after_mcp_load"`
+	WaitSec               Dist     `json:"wait_sec"`
 }
 
 // Turns describes operator turns: one user message and the model rounds
@@ -129,16 +165,23 @@ type TokenBucket struct {
 // an OpenAI-compatible server may report no cached count at all, which
 // reads as a miss, so its calls are kept apart from Vertex's.
 type MainCalls struct {
-	Calls          int        `json:"calls"`
-	WaitSec        Dist       `json:"wait_sec"`
-	WaitSecTotal   float64    `json:"wait_sec_total"`
-	CallsWithRetry int        `json:"calls_with_retry"`
-	RetrySecTotal  float64    `json:"retry_sec_total"`
-	ByPromptSize   []CallCell `json:"by_prompt_size"`
-	AfterReset     []CallCell `json:"after_reset"`
-	ByIdle         []CallCell `json:"by_idle"`
-	ByPrefixAge    []CallCell `json:"by_prefix_age"`
-	ByBackendKind  []CallCell `json:"by_backend_kind,omitzero"`
+	Calls          int     `json:"calls"`
+	WaitSec        Dist    `json:"wait_sec"`
+	WaitSecTotal   float64 `json:"wait_sec_total"`
+	CallsWithRetry int     `json:"calls_with_retry"`
+	RetrySecTotal  float64 `json:"retry_sec_total"`
+	// FirstCallPromptTokens is the prompt of each session's first main
+	// call — the session's own first, not the first in the period.
+	FirstCallPromptTokens Spread `json:"first_call_prompt_tokens"`
+	// AfterMCPLoad is the main call right after MCP tools were loaded
+	// (mcp_advertise) with nothing else rebuilding the prompt since the
+	// call before: a cut across the tables below, not a share of them.
+	AfterMCPLoad  CallCell   `json:"after_mcp_load"`
+	ByPromptSize  []CallCell `json:"by_prompt_size"`
+	AfterReset    []CallCell `json:"after_reset"`
+	ByIdle        []CallCell `json:"by_idle"`
+	ByPrefixAge   []CallCell `json:"by_prefix_age"`
+	ByBackendKind []CallCell `json:"by_backend_kind,omitzero"`
 }
 
 // CallCell is one row of a MainCalls table. Bucket is one of a fixed

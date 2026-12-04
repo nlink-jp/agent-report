@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `--by-version` adds `by_version`: one row per runtime version, with its
+  sessions, first-call prompt, main calls, prompt and cached tokens, hits,
+  `cached_share`, calls right after a load and their wait. A call goes
+  under the version of the build writing the session when it was made, so
+  a resumed session counts under each version (RFP addendum A). For
+  comparing versions in the field: `agent-report --runtime nagent
+  --by-version`, then paste the output.
+- `main_calls.first_call_prompt_tokens`: each session's first main call's
+  prompt (n / p10 / p50 / p90 / max) — the fixed part a session carries
+  before anything is done.
+- `main_calls.after_mcp_load`: the main call right after MCP tools were
+  loaded with nothing else rebuilding the prompt — whether a load still
+  costs the cache.
+
+These are added to report schema 1; nothing was renamed or removed.
+
 ### Fixed
 
 - A usage record whose `source` is present but empty is no longer counted

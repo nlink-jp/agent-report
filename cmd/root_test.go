@@ -185,6 +185,12 @@ func plantTranscripts(t *testing.T) string {
 		`{"ts":"2026-10-29T12:00:12Z","kind":"message","data":{"role":"tool","tool_name":"mcp_call","tool_call_id":"m1","content":"error: no MCP server ` + marker + `"}}`,
 		`{"ts":"2026-10-29T12:00:13Z","kind":"gate_decision","data":{"decision":"approved","source":"operator","name":"mcp__` + marker + ` server__q","detail":"` + marker + `"}}`,
 		`{"ts":"2026-10-29T12:00:14Z","kind":"message","data":{"role":"tool","tool_name":"mcp_call","routed_to":"mcp__` + marker + ` server__q","tool_call_id":"m2","content":"` + marker + `"}}`,
+		// A resume by a version string that is no version, then a load and
+		// the call right after it: the by-version rows and after_mcp_load.
+		`{"ts":"2026-10-29T12:00:15Z","kind":"resumed","data":{"version":"v0.8.0-` + marker + `"}}`,
+		`{"ts":"2026-10-29T12:00:16Z","kind":"usage","data":{"source":"main","purpose":"main","backend_kind":"vertex","model":"gemini-x","prompt":30,"cached":0}}`,
+		`{"ts":"2026-10-29T12:00:17Z","kind":"mcp_advertise","data":{"servers":["` + marker + `"],"tools":["mcp__` + marker + `__q"]}}`,
+		`{"ts":"2026-10-29T12:00:18Z","kind":"usage","data":{"source":"main","purpose":"main","backend_kind":"vertex","model":"gemini-x","prompt":40,"cached":30}}`,
 	}
 	if err := os.WriteFile(filepath.Join(ndir, marker+".jsonl"), []byte(strings.Join(nlines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -212,6 +218,8 @@ func TestNoTranscriptTextReachesTheOutput(t *testing.T) {
 		{"--since", "all", "--json"},
 		{"--since", "all", "--mcp-names"},
 		{"--since", "all", "--mcp-names", "--json"},
+		{"--since", "all", "--by-version"},
+		{"--since", "all", "--by-version", "--json"},
 	} {
 		code, stdout, stderr := runCLI(args...)
 		if code != 0 {
@@ -240,7 +248,7 @@ func TestReportCounts(t *testing.T) {
 	if g.Transcripts != "found" || l.Transcripts != "found" || n.Transcripts != "found" {
 		t.Errorf("transcripts = %s, %s, %s; want found three times", g.Transcripts, l.Transcripts, n.Transcripts)
 	}
-	if n.Turns.Count != 1 || n.Sessions.Resumed != 1 || n.Tools.ArgsInvalid != 1 || len(n.Shell.ByLane) != 0 ||
+	if n.Turns.Count != 1 || n.Sessions.Resumed != 2 || n.Tools.ArgsInvalid != 1 || len(n.Shell.ByLane) != 0 ||
 		n.Retries.SessionsRecording != 1 || n.Retries.ByCause["connection"] != 1 ||
 		n.Anomalies.UnknownRecordKinds != 0 || n.Anomalies.UnmatchedDecisions != 0 {
 		t.Errorf("nagent = %+v (the resume and late-return notes are not turns; every nagent build records retries)", n)
@@ -268,6 +276,46 @@ func TestReportCounts(t *testing.T) {
 	}
 	if rep.Period.Since != "" || !strings.HasSuffix(rep.Period.Until, "Z") {
 		t.Errorf("period = %+v; want no since and a UTC until", rep.Period)
+	}
+}
+
+// by_version appears only with --by-version, then even with no rows; its
+// rows follow the version writing the session, a broken one as other.
+func TestByVersionOnlyOnRequest(t *testing.T) {
+	setHome(t, plantTranscripts(t))
+	_, without, _ := runCLI("--since", "all", "--json")
+	if strings.Contains(without, `"by_version"`) {
+		t.Error("by_version appeared without --by-version")
+	}
+	_, with, _ := runCLI("--since", "all", "--json", "--by-version")
+	var rep aggregate.Report
+	if err := json.Unmarshal([]byte(with), &rep); err != nil {
+		t.Fatal(err)
+	}
+	g, l, n := rep.Runtimes[0], rep.Runtimes[1], rep.Runtimes[2]
+	if l.ByVersion == nil || len(l.ByVersion) != 0 || !strings.Contains(with, `"by_version": []`) {
+		t.Errorf("lagent by_version = %#v; want an empty list that prints", l.ByVersion)
+	}
+	// gem-agent's only usage names an unknown source: no main call, no row.
+	if g.ByVersion == nil || len(g.ByVersion) != 0 {
+		t.Errorf("gem-agent by_version = %#v; want an empty list", g.ByVersion)
+	}
+	if len(n.ByVersion) != 2 || n.ByVersion[0].Version != "v0.1.4" || n.ByVersion[1].Version != "other" {
+		t.Fatalf("nagent by_version = %+v", n.ByVersion)
+	}
+	old, other := n.ByVersion[0], n.ByVersion[1]
+	if old.Sessions != 1 || old.MainCalls != 2 || old.FirstCallPromptTokens.N != 1 || old.FirstCallPromptTokens.P50 != 10 ||
+		other.Sessions != 1 || other.MainCalls != 2 || other.FirstCallPromptTokens.N != 0 ||
+		other.AfterMCPLoad.Calls != 1 || other.AfterMCPLoad.Prompt != 40 || other.AfterMCPLoad.HitCalls != 1 ||
+		other.CachedShare != 0.429 {
+		t.Errorf("rows = %+v", n.ByVersion)
+	}
+	if n.MainCalls.AfterMCPLoad.Calls != 1 || n.MainCalls.FirstCallPromptTokens.N != 1 {
+		t.Errorf("main calls = %+v", n.MainCalls)
+	}
+	_, table, _ := runCLI("--since", "all", "--by-version", "--runtime", "nagent")
+	if !strings.Contains(table, "by_version") || !strings.Contains(table, "version: v0.1.4") {
+		t.Errorf("the table lacks the rows:\n%s", table)
 	}
 }
 

@@ -31,6 +31,7 @@ type Options struct {
 	Since       time.Time // zero = all time
 	JSON        bool
 	MCPNames    bool
+	ByVersion   bool
 	SessionsDir string // override; only with a single runtime
 }
 
@@ -54,6 +55,7 @@ func run(args []string, version string, now time.Time, stdout, stderr io.Writer)
 	since := fs.String("since", "30d", "period: <n>d, YYYY-MM-DD, or all")
 	asJSON := fs.Bool("json", false, "emit JSON instead of the table")
 	mcpNames := fs.Bool("mcp-names", false, "include call counts per MCP server name")
+	byVersion := fs.Bool("by-version", false, "add the main calls split by the version that wrote them")
 	sessionsDir := fs.String("sessions-dir", "", "read transcripts from this directory (single --runtime only)")
 	showVersion := fs.Bool("version", false, "print the version and exit")
 
@@ -80,6 +82,7 @@ func run(args []string, version string, now time.Time, stdout, stderr io.Writer)
 	}
 	opts.JSON = *asJSON
 	opts.MCPNames = *mcpNames
+	opts.ByVersion = *byVersion
 
 	// The home directory is needed only for a default location that no
 	// variable moved; report says so when it is.
@@ -199,7 +202,7 @@ func report(opts Options, version string, now time.Time, home string, w io.Write
 // runtime is not installed and is reported as such; a missing directory
 // the operator named is a mistake and is an error.
 func collect(runtime, dir string, opts Options) (aggregate.Runtime, error) {
-	agg := aggregate.New(runtime, aggregate.Options{Since: opts.Since, MCPNames: opts.MCPNames})
+	agg := aggregate.New(runtime, aggregate.Options{Since: opts.Since, MCPNames: opts.MCPNames, ByVersion: opts.ByVersion})
 	files, unreadableDirs, err := transcript.Discover(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		if opts.SessionsDir != "" {
@@ -247,6 +250,8 @@ Flags:
   --since <n>d|YYYY-MM-DD|all      period to count (default 30d)
   --json                           emit JSON instead of the table
   --mcp-names                      include call counts per MCP server name
+  --by-version                     add the main calls split by the version
+                                   that wrote them
   --sessions-dir <path>            read transcripts from this directory
                                    (single --runtime only)
   --version                        print the version and exit
