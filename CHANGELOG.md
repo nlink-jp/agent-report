@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - `--by-version` adds `by_version`: one row per runtime version, with its
