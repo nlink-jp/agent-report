@@ -1,6 +1,6 @@
 # Design: comparing versions, and the first call's input (RFP addendum A)
 
-> Status: draft (revised after the first independent verification; awaiting approval; chapter 4)
+> Status: approved (2026-12-04), as revised after the first independent verification (chapter 4)
 > Requirements: [RFP addendum A](agent-report-rfp.md) (approved 2026-12-04)
 
 How the three items of RFP addendum A (the split by version, the first call's input, the calls right after a load) are built. Chapter 1 is the conceptual design, chapter 2 the detailed design, chapter 3 the development plan.
