@@ -75,8 +75,9 @@ whether they do, and gem-usage-lens is their other consumer.
   character-set pattern, or passing an unknown lane through, makes it fail.
 - **New runtime record kinds** show up as `anomalies.unknown_record_kinds`;
   add the kind to `knownKinds` (and count it if it matters).
-- **nagent's runbook tools**: `runbook_options`, `propose_runbook` and
-  `report_result` are not Mutating (read-only kind); `save_runbook` waits
+- **nagent's runbook and worker tools**: `runbook_options`,
+  `propose_runbook`, and the worker child's `report_result` and
+  `submit_task` are not Mutating (read-only kind); `save_runbook` waits
   on the operator like `ask_user` and is left out of `readOnlyTools`.
 - **New built-in tools** in either runtime show up as
   `tools.unknown_name_calls`; add the name to `BuiltinTools`. Models also
@@ -104,9 +105,11 @@ whether they do, and gem-usage-lens is their other consumer.
   other; only `tool_args_invalid` marks it as not run. Its missing `args`
   read as naming no lane (`unrecorded`), as the runtimes' `ParseLane`
   reads an empty `access`; a refused call does not widen its response's
-  kind (`argsRefused`), one that ran does. One-shot runs deny at the gate without
-  asking and record `source: operator`, so `operator_wait_sec` holds
-  near-zero samples from them (launch mode is not recorded).
+  kind (`refused`), one that ran does. One-shot runs deny at the gate without
+  asking; gem-agent and lagent record `source: operator`, so
+  `operator_wait_sec` holds near-zero samples from them (launch mode is not
+  recorded), while nagent records `source: unattended` (one-shot and worker
+  runs), which is its own source and no wait.
 - **Undeclared shell lanes**: both runtimes' `ParseLane` reads a missing or
   empty `access` as the read lane — lagent always, gem-agent since v0.69.0
   (ADR-0073). `laneDefaultRead` uses the header version; a version that is
@@ -135,8 +138,9 @@ whether they do, and gem-usage-lens is their other consumer.
   From nagent v0.8.0 (its design §18) a load declares nothing and the
   record is not a reset. The build writing the session decides: the header
   version, then each `resumed` record's (both ways, unlike `recording`); a
-  nagent version that is not a release tag keeps the older rule; `mcp_reload` and `skills_reload` on every reload,
-  changed or not; `added_directories` counts only with `granted` (the same
+  nagent version that is not a release tag keeps the older rule.
+  `mcp_reload` and `skills_reload` are written on every reload, changed or
+  not; `added_directories` counts only with `granted` (the same
   record is written at start). No record exists for lagent's `mcp_load` or
   for a tool gem-agent stops advertising — those calls sit in the time
   tables as plain misses (README says so).

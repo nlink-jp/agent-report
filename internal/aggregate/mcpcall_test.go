@@ -1,6 +1,9 @@
 package aggregate
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Tests for calls through nagent's mcp_call (nagent v0.8.0, its design
 // §18): the runtime routes the call to an MCP tool before deciding on it,
@@ -138,7 +141,7 @@ func TestAnMCPNameSpeaksOnlyForMCPCall(t *testing.T) {
 func TestNagentBuiltinsAreKnown(t *testing.T) {
 	for name, want := range map[string]string{
 		"runbook_options": groupReadOnly, "propose_runbook": groupReadOnly, "report_result": groupReadOnly,
-		"save_runbook": groupOther, MCPCallName: groupMCPOrWeb,
+		"submit_task": groupReadOnly, "save_runbook": groupOther, MCPCallName: groupMCPOrWeb,
 	} {
 		if !BuiltinTools[name] {
 			t.Errorf("%s is not a known built-in", name)
@@ -149,5 +152,32 @@ func TestNagentBuiltinsAreKnown(t *testing.T) {
 	}
 	if !knownKinds["mcp_call_unresolved"] {
 		t.Error("mcp_call_unresolved is not a known record kind")
+	}
+}
+
+// A call through mcp_call made before the period is not counted, even
+// when its result lands inside it.
+func TestACallThroughMCPCallBeforeThePeriodIsNotCounted(t *testing.T) {
+	rt := runNagent(Options{Since: t0.Add(5 * time.Second)}, newSession("v0.8.0", mainModel).
+		add(0, "message", user("go")).
+		add(1, "message", calls(viaMCPCall("whois-lookup", "lookup"))).
+		add(6, "message", routed("mcp__whois-lookup__lookup", "x")).
+		add(7, "message", calls(viaMCPCall("whois-lookup", "lookup"))).
+		add(8, "message", routed("mcp__whois-lookup__lookup", "x")))
+	if rt.Tools.MCP.Calls != 1 || rt.Tools.Builtin[MCPCallName].Calls != 0 {
+		t.Errorf("mcp = %d, mcp_call = %d; want only the call in the period", rt.Tools.MCP.Calls, rt.Tools.Builtin[MCPCallName].Calls)
+	}
+}
+
+// nagent's one-shot and worker gate is answered by no one, and says so.
+func TestAnUnattendedGateIsItsOwnSource(t *testing.T) {
+	rt := runNagent(Options{}, newSession("v0.8.0", mainModel).
+		add(0, "message", user("go")).
+		add(1, "message", calls(viaMCPCall("whois-lookup", "lookup"))).
+		add(2, "gate_decision", map[string]any{"name": "mcp__whois-lookup__lookup", "decision": "denied", "source": "unattended"}).
+		add(3, "message", routed("mcp__whois-lookup__lookup", "denied")))
+	g := rt.Approvals.Gate
+	if g.BySource["unattended"] != 1 || g.BySource[Other] != 0 || g.OperatorWaitSec.N != 0 {
+		t.Errorf("gate = %+v; want one unattended denial and no operator wait", g)
 	}
 }

@@ -88,7 +88,7 @@ zone). Then, per runtime:
 | `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read. It is the assignment at the session's start: a session resumed with another one keeps it here, while `tokens_by_backend_kind` follows the calls. A session from a build that did not record its assignment counts under `unrecorded` |
 | `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend) |
 | `retries` | backoff retries of model calls by status, by kind of call and by model, the seconds of backoff, and how many of the sessions come from a build that records retries at all |
-| `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`: a call to a tool the model was offered; lagent records it from v0.34.2, nagent always, gem-agent never — see `not_recorded`), MCP calls / servers / tools / elapsed / run seconds. A call through nagent's `mcp_call` (from v0.8.0) counts as a call of the MCP tool it reached; one that reached no tool (no such server or tool, arguments that did not parse) counts under `mcp_call` |
+| `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`: a call to a tool the model was offered; lagent records it from v0.34.2, nagent always, gem-agent never — see `not_recorded`), MCP calls / servers / tools / elapsed / run seconds. A call through nagent's `mcp_call` (from v0.8.0) counts as a call of the MCP tool the runtime routed it to, whether that tool then ran or was refused, like a call made by that tool's name; one routed to no tool (no such server or tool, arguments that did not parse or are not an object, or no answer before the session ended) counts under `mcp_call` |
 | `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane, including one whose arguments did not parse), timeouts |
 | `approvals` | auto-approve decisions by tier, approval-prompt decisions by source, seconds spent waiting for your answer at the prompt, hook denials |
 | `interventions` | round-limit and loop interventions |
@@ -124,10 +124,11 @@ answer. `operator_wait_sec` is the other side: from the call's start (or its
 auto-approve decision) to your answer at the prompt, whether you approved or
 denied.
 
-A one-shot run (`-p`) denies at the prompt without asking you, and the
-runtimes record that as your answer; since how a run was launched is not
+A one-shot run (`-p`) denies at the prompt without asking you. gem-agent and
+lagent record that as your answer; since how a run was launched is not
 recorded, those denials sit in `operator_wait_sec` as waits of almost
-nothing.
+nothing. nagent records it as `unattended` (so do its worker's runs): those
+denials are counted under that source and are not waits.
 
 `multi_call_by_kind` sorts the responses with several calls into
 `read_only` (built-in tools the runtimes mark as changing nothing,

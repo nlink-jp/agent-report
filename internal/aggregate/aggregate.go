@@ -26,8 +26,8 @@ const Other = "other"
 // Unrecorded is the key for a value the record does not carry.
 const Unrecorded = "unrecorded"
 
-// BuiltinTools are the tool names gem-agent and lagent have declared to
-// the model, current and withdrawn, as one list for both runtimes. A call
+// BuiltinTools are the tool names gem-agent, lagent and nagent have
+// declared to the model, current and withdrawn, as one list for all three. A call
 // to any other non-MCP name (a model can invent one) counts as unknown.
 var BuiltinTools = setOf(
 	"agent_info", "agentic_file_search", "ask_user", "datetime",
@@ -35,8 +35,8 @@ var BuiltinTools = setOf(
 	"list_tree", "load_skill", "mcp_call", "mcp_load", "propose_runbook",
 	"read_document", "read_file", "render_diagram", "report_result",
 	"request_directory", "runbook_options", "save_memory", "save_runbook",
-	"search_files", "shell_exec", "show_image", "summarize_file",
-	"view_image", "web_fetch", "web_search", "write_file",
+	"search_files", "shell_exec", "show_image", "submit_task",
+	"summarize_file", "view_image", "web_fetch", "web_search", "write_file",
 )
 
 // MCPCallName is nagent's built-in that calls an MCP tool by server and
@@ -58,7 +58,7 @@ var readOnlyTools = setOf(
 	"find_tools", "list_files", "list_tree", "load_skill", "mcp_load",
 	"propose_runbook", "read_document", "read_file", "render_diagram",
 	"report_result", "runbook_options", "search_files", "show_image",
-	"summarize_file", "view_image",
+	"submit_task", "summarize_file", "view_image",
 )
 
 // The kinds of a response with several calls (CallGroup).
@@ -92,7 +92,7 @@ var (
 	// nagent's kinds of backend and its uses (nagent internal/backend).
 	backendKinds = setOf("vertex", "openai")
 	purposes     = setOf("main", "risk", "summary", "librarian")
-	gateSources  = setOf("operator", "allowlist")
+	gateSources  = setOf("operator", "allowlist", "unattended") // unattended: nagent's one-shot and worker gate
 	triggers     = setOf("round-limit", "loop")
 	shellLanes   = setOf("read", "write", "operator")
 

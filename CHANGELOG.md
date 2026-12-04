@@ -26,9 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   does not change its response's kind. `mcp_call` is a `with_mcp_or_web`
   call.
 - nagent's runbook tools (`runbook_options`, `propose_runbook`,
-  `save_runbook`) and the worker's `report_result` are known built-ins
-  instead of unknown names; `save_runbook` waits on the operator and is not
-  a read-only call.
+  `save_runbook`) and the worker child's `report_result` and `submit_task`
+  are known built-ins instead of unknown names; `save_runbook` waits on the
+  operator and is not a read-only call.
+- `approvals.gate.by_source`: nagent's `unattended` (the gate of a one-shot
+  or worker run, which asks no one) is its own source instead of `other`.
 
 ## [0.4.0] - 2026-11-30
 
