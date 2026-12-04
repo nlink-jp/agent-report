@@ -152,9 +152,11 @@ func TestAfterMCPLoadAcrossVersions(t *testing.T) {
 		{"nagent", "v0.7.3"}, {"nagent", "v0.8.0"}, {"gem-agent", "v0.101.0"},
 	} {
 		mc := runAs(c.runtime, Options{}, loadThen(c.version, func(b *builder) *builder { return load(b, 5) })).MainCalls
+		declares := loadDeclares(c.runtime, c.version)
 		reset := row(t, mc.AfterReset, resetDeclared).Calls == 1
-		if mc.AfterMCPLoad.Calls != 1 || reset != loadDeclares(c.runtime, c.version) {
-			t.Errorf("%s %s: after_mcp_load %d, declared reset %v", c.runtime, c.version, mc.AfterMCPLoad.Calls, reset)
+		if mc.AfterMCPLoad.Calls != 1 || reset != declares || total(mc.ByIdle) != boolInt(!declares) {
+			t.Errorf("%s %s: after_mcp_load %d, declared reset %v, by_idle %d", c.runtime, c.version,
+				mc.AfterMCPLoad.Calls, reset, total(mc.ByIdle))
 		}
 	}
 }
@@ -205,6 +207,27 @@ func TestByVersionFollowsTheWriter(t *testing.T) {
 	}
 	if mc := runAs("nagent", Options{ByVersion: true}, a, b).MainCalls; total != mc.Calls {
 		t.Errorf("rows add up to %d calls, main_calls has %d", total, mc.Calls)
+	}
+}
+
+// A version that wrote main calls only before the period has no row: a
+// row's sessions are those whose calls by that version are in the period.
+func TestByVersionCountsOnlyCallsInThePeriod(t *testing.T) {
+	s := turn(newSession("v0.7.3", mainModel), 0, 10_000, 0)
+	s = turn(s.add(60, "resumed", map[string]any{"version": "v0.8.0"}), 70, 20_000, 0)
+	rows := runAs("nagent", Options{ByVersion: true, Since: t0.Add(50 * time.Second)}, s).ByVersion
+	if len(rows) != 1 || rows[0].Version != "v0.8.0" || rows[0].Sessions != 1 || rows[0].MainCalls != 1 {
+		t.Errorf("rows = %+v; want v0.8.0 alone", rows)
+	}
+}
+
+// A call with no known start has no wait, in its row as overall.
+func TestByVersionWaitLeavesOutUntimedCalls(t *testing.T) {
+	s := newSession("v0.8.0", mainModel).add(1, "usage", usage("main", mainModel, 10_000, 0))
+	s = turn(s, 10, 20_000, 0)
+	rt := runAs("nagent", Options{ByVersion: true}, s)
+	if r := rt.ByVersion[0]; r.MainCalls != 2 || r.WaitSec.N != 1 || r.WaitSec.N != rt.MainCalls.WaitSec.N {
+		t.Errorf("row %+v, overall wait %+v; want one timed call in both", r, rt.MainCalls.WaitSec)
 	}
 }
 

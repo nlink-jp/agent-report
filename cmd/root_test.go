@@ -314,8 +314,21 @@ func TestByVersionOnlyOnRequest(t *testing.T) {
 		t.Errorf("main calls = %+v", n.MainCalls)
 	}
 	_, table, _ := runCLI("--since", "all", "--by-version", "--runtime", "nagent")
-	if !strings.Contains(table, "by_version") || !strings.Contains(table, "version: v0.1.4") {
-		t.Errorf("the table lacks the rows:\n%s", table)
+	_, rowsText, ok := strings.Cut(table, "by_version")
+	if !ok {
+		t.Fatalf("the table has no by_version:\n%s", table)
+	}
+	// The rows in the table carry the JSON's values, in its order.
+	_, otherText, _ := strings.Cut(rowsText, "version: other")
+	for _, want := range []string{"version: v0.1.4", "main_calls: 2", "first_call_prompt_tokens\n      n: 1\n      p10: 10\n"} {
+		if !strings.Contains(rowsText, want) {
+			t.Errorf("the table's rows lack %q:\n%s", want, rowsText)
+		}
+	}
+	for _, want := range []string{"sessions: 1", "main_calls: 2", "cached: 30", "cached_share: 0.429", "after_mcp_load\n      bucket: after_mcp_load\n      calls: 1\n      prompt: 40\n"} {
+		if !strings.Contains(otherText, want) {
+			t.Errorf("the table's other row lacks %q:\n%s", want, otherText)
+		}
 	}
 }
 
