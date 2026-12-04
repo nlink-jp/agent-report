@@ -27,6 +27,10 @@ These are added to report schema 1; nothing was renamed or removed.
 
 ### Fixed
 
+- A usage record whose fields have the wrong types (a number where the
+  model id goes, say) was an unreadable line and out of `tokens`, yet still
+  counted as a main call in `main_calls`. Both now decode it the same way,
+  so it is an unreadable line and no call.
 - A usage record whose `source` is present but empty is no longer counted
   as a main call toward `context` (`max_prompt_tokens_per_session`,
   `cached_share_of_prompt`) while `main_calls` left it out. It names no

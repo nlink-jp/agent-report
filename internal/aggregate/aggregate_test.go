@@ -229,6 +229,21 @@ func TestAnEmptySourceIsNotMain(t *testing.T) {
 	}
 }
 
+// A usage record whose fields have the wrong types is one unreadable
+// line and no call anywhere: not in tokens, and not a main call either.
+func TestAMistypedUsageIsNoCall(t *testing.T) {
+	s := newSession("v0.94.0", "m").
+		add(0, "message", user("go")).
+		add(1, "usage", map[string]any{"source": "main", "model": 5, "prompt": 777})
+	rt := run(Options{ByVersion: true}, s.f)
+	if rt.Anomalies.UnreadableLines != 1 || len(rt.Tokens) != 0 {
+		t.Errorf("unreadable %d, tokens %+v; want 1 and none", rt.Anomalies.UnreadableLines, rt.Tokens)
+	}
+	if rt.MainCalls.Calls != 0 || rt.MainCalls.FirstCallPromptTokens.N != 0 || len(rt.ByVersion) != 0 {
+		t.Errorf("main calls %+v, by version %+v; want none", rt.MainCalls, rt.ByVersion)
+	}
+}
+
 func TestSincePeriod(t *testing.T) {
 	old := newSession("v0.94.0", "m").add(10, "message", user("old")).add(11, "message", answer())
 	mixed := newSession("v0.94.0", "m").

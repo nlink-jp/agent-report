@@ -455,12 +455,9 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 			s.a.calls.backoffSec += delay.Seconds()
 		}
 	case "usage":
-		var u struct {
-			Source      *string `json:"source"`
-			BackendKind string  `json:"backend_kind"`
-			Prompt      int     `json:"prompt"`
-			Cached      int     `json:"cached"`
-		}
+		// The same decode as record's: a record that does not decode there
+		// is an unreadable line and no call, here too.
+		var u usageRecord
 		if json.Unmarshal(r.Data, &u) != nil {
 			return // the usage case of record counts it as unreadable
 		}
