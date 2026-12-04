@@ -326,8 +326,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		if json.Unmarshal(r.Data, &u) != nil {
 			return // the usage case of record counts it as unreadable
 		}
-		// A record from before the source field came from the main loop.
-		if u.Source != nil && *u.Source != "main" {
+		if !isMain(u.Source) {
 			s.moveStart(r.TS) // another model call ended here
 			return
 		}

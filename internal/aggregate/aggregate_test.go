@@ -207,6 +207,28 @@ func TestUsageSourcesAndContext(t *testing.T) {
 	}
 }
 
+// A source that is present but empty names no use: it counts as
+// unrecorded usage, but neither as a main call nor toward the context,
+// in the token context and the per-call tables alike.
+func TestAnEmptySourceIsNotMain(t *testing.T) {
+	s := newSession("v0.94.0", "m").
+		add(1, "usage", map[string]any{"source": "main", "prompt": 1000, "cached": 1000}).
+		add(2, "usage", map[string]any{"source": "", "prompt": 9000, "cached": 0})
+	rt := run(Options{}, s.f)
+	if rt.Tokens[Unrecorded].Calls != 1 || rt.Tokens["main"].Calls != 1 {
+		t.Errorf("tokens = %+v", rt.Tokens)
+	}
+	if d := rt.Context.MaxPromptTokensPerSession; d.Max != 1000 {
+		t.Errorf("max prompt = %+v; the empty source must not count", d)
+	}
+	if got := rt.Context.CachedShareOfPrompt; got != 1 {
+		t.Errorf("cached share = %v; want 1", got)
+	}
+	if rt.MainCalls.Calls != 1 {
+		t.Errorf("main calls = %d; want 1", rt.MainCalls.Calls)
+	}
+}
+
 func TestSincePeriod(t *testing.T) {
 	old := newSession("v0.94.0", "m").add(10, "message", user("old")).add(11, "message", answer())
 	mixed := newSession("v0.94.0", "m").

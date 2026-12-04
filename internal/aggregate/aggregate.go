@@ -236,14 +236,14 @@ type usageRecord struct {
 }
 
 // addTokens counts one usage record's tokens by source, by model and
-// (nagent) by kind of backend, and returns it with its source; ok is
-// false when the record does not decode.
-func (a *Aggregator) addTokens(r transcript.Record) (u usageRecord, src string, ok bool) {
+// (nagent) by kind of backend, and returns it; ok is false when the
+// record does not decode.
+func (a *Aggregator) addTokens(r transcript.Record) (u usageRecord, ok bool) {
 	if json.Unmarshal(r.Data, &u) != nil {
-		return u, "", false
+		return u, false
 	}
 	rt := &a.rt
-	src = Unrecorded
+	src := Unrecorded
 	if u.Source != nil {
 		src = closedSet(*u.Source, tokenSources)
 	}
@@ -261,7 +261,15 @@ func (a *Aggregator) addTokens(r transcript.Record) (u usageRecord, src string, 
 	if rt.TokensByBackendKind != nil {
 		add(rt.TokensByBackendKind, closedSet(u.BackendKind, backendKinds))
 	}
-	return u, src, true
+	return u, true
+}
+
+// isMain reports whether a usage record's call was the main loop's.
+// Records written before the source field existed came from the main loop
+// only; a source that is present but empty names no use and is not main.
+// Both the token context and the per-call tables decide with this.
+func isMain(source *string) bool {
+	return source == nil || *source == "main"
 }
 
 // isIntake reports whether a file with no header is the record nagent's
@@ -294,7 +302,7 @@ func (a *Aggregator) Add(f transcript.File) {
 		// session. The intake record names the task, never read here.
 		for _, r := range f.Records {
 			if r.Kind == "usage" && a.inPeriod(r.TS) {
-				if _, _, ok := a.addTokens(r); !ok {
+				if _, ok := a.addTokens(r); !ok {
 					an.UnreadableLines++
 				}
 			}
@@ -441,14 +449,12 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		}
 		s.message(r, m, true)
 	case "usage":
-		u, src, ok := a.addTokens(r)
+		u, ok := a.addTokens(r)
 		if !ok {
 			unreadable()
 			return
 		}
-		// Records written before the source field existed came from the
-		// main loop only; they count toward context size too.
-		if src == "main" || src == Unrecorded {
+		if isMain(u.Source) {
 			s.sawUsage = true
 			s.maxPrompt = max(s.maxPrompt, u.Prompt)
 			a.promptMain += u.Prompt

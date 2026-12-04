@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A usage record whose `source` is present but empty is no longer counted
+  as a main call toward `context` (`max_prompt_tokens_per_session`,
+  `cached_share_of_prompt`) while `main_calls` left it out. It names no
+  use, so both now leave it out; its tokens still count under
+  `tokens.unrecorded`. Only a record with no `source` (written before the
+  field existed) or `main` is the main loop's.
+
 ### Documentation
 
 - README: `anomalies.files_without_header` is expected from nagent's
