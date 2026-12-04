@@ -127,7 +127,12 @@ whether they do, and gem-usage-lens is their other consumer.
   release. The bucket lists are fixed and every row is printed; adding or
   renaming a bucket changes what two reports can compare.
 - **Resets** (`after_reset`): `mcp_advertise` is written only when a tool is
-  newly advertised; `mcp_reload` and `skills_reload` on every reload,
+  newly advertised, and is a reset only where a load changes the
+  declarations — gem-agent, and nagent before v0.8.0 (`loadDeclares`).
+  From nagent v0.8.0 (its design §18) a load declares nothing and the
+  record is not a reset. The build writing the session decides: the header
+  version, then each `resumed` record's (both ways, unlike `recording`); a
+  nagent version that is not a release tag keeps the older rule; `mcp_reload` and `skills_reload` on every reload,
   changed or not; `added_directories` counts only with `granted` (the same
   record is written at start). No record exists for lagent's `mcp_load` or
   for a tool gem-agent stops advertising — those calls sit in the time

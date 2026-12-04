@@ -210,6 +210,56 @@ func TestTheStrongerResetNamesTheCall(t *testing.T) {
 	}
 }
 
+// From nagent v0.8.0 a load declares nothing (nagent design §18): its
+// mcp_advertise record is not a reset, while a reload still is. The
+// build writing the session decides, so a resume moves the rule both
+// ways; a nagent build that cannot be placed keeps the older rule.
+func TestALoadIsAResetOnlyWhereItDeclares(t *testing.T) {
+	for _, c := range []struct {
+		name, runtime, version, resumedBy, kind string
+		want                                    bool // the last call is after_reset tools_or_prompt_changed
+	}{
+		{"gem-agent's load", "gem-agent", "v0.101.0", "", "mcp_advertise", true},
+		{"nagent before v0.8.0", "nagent", "v0.7.3", "", "mcp_advertise", true},
+		{"nagent v0.8.0", "nagent", "v0.8.0", "", "mcp_advertise", false},
+		{"a nagent build after v0.8.0", "nagent", "v0.8.0-4-g7e24c33-dirty", "", "mcp_advertise", false},
+		{"a nagent build that cannot be placed", "nagent", "2e89134-dirty", "", "mcp_advertise", true},
+		{"nagent v0.7.3 resumed by v0.8.0", "nagent", "v0.7.3", "v0.8.0", "mcp_advertise", false},
+		{"nagent v0.8.0 resumed by v0.7.3", "nagent", "v0.8.0", "v0.7.3", "mcp_advertise", true},
+		{"nagent v0.8.0's MCP reload", "nagent", "v0.8.0", "", "mcp_reload", true},
+		{"nagent v0.8.0's skills reload", "nagent", "v0.8.0", "", "skills_reload", true},
+	} {
+		b := newSession(c.version, mainModel).
+			add(0, "message", user("go")).
+			add(1, "usage", usage("main", mainModel, 10_000, 0)).
+			add(1, "message", answer())
+		if c.resumedBy != "" {
+			b = b.add(2, "resumed", map[string]any{"version": c.resumedBy}).
+				add(3, "message", user("back")).
+				add(4, "usage", usage("main", mainModel, 10_000, 0)).
+				add(4, "message", answer())
+		}
+		b = b.add(5, c.kind, map[string]any{"servers": []string{"whois"}}).
+			add(6, "message", user("again")).
+			add(7, "usage", usage("main", mainModel, 10_000, 9_000)).
+			add(7, "message", answer())
+		a := New(c.runtime, Options{})
+		a.Add(b.f)
+		mc := a.Result().MainCalls
+		got := row(t, mc.AfterReset, resetDeclared).Calls == 1
+		if got != c.want || total(mc.ByIdle) == boolInt(c.want) {
+			t.Errorf("%s: after_reset %s = %v, by_idle %d calls; want %v", c.name, resetDeclared, got, total(mc.ByIdle), c.want)
+		}
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // What ends the work before a call moves the start of its wait, and each
 // such record does so on its own. Every case gives the record a time no
 // other start-mover shares, so removing one cannot be covered by another.

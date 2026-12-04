@@ -157,7 +157,9 @@ and every row is printed even when empty:
 - `after_reset` — calls whose prompt could not have been sent before, where
   a miss is expected: the session's first (`session_start`), the first after
   a `compaction`, a `resume` or a `clear`, and the first after the tool list
-  or the system prompt changed (`tools_or_prompt_changed`).
+  or the system prompt changed (`tools_or_prompt_changed`). From nagent
+  v0.8.0, loading an MCP server's tools changes neither — they are called
+  through `mcp_call` — so a load there is not a reset; a reload still is.
 - `by_idle` and `by_prefix_age` — all the other calls, which repeat what the
   main call before them sent, by how long ago that was when they started
   (`under_30s` … `900s_and_over`). `by_idle` counts from the end of the call

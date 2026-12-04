@@ -78,6 +78,21 @@ func recordsRetries(runtime, v string) bool {
 	return false
 }
 
+// loadsFixedEra is the first nagent release whose load declares nothing
+// (nagent design §18): it writes mcp_advertise and makes the tools
+// callable through mcp_call, while the declarations and the system prompt
+// stay as they were.
+var loadsFixedEra = [3]int{0, 8, 0}
+
+// loadDeclares reports whether an mcp_advertise record written by a
+// build of this runtime and version means the declarations changed.
+// gem-agent's load declares the tools it advertises; nagent's did until
+// v0.8.0. A nagent version that is not a release tag cannot be placed
+// and is taken to declare, as every nagent build before v0.8.0 did.
+func loadDeclares(runtime, v string) bool {
+	return runtime != "nagent" || !releaseAtLeast(v, loadsFixedEra)
+}
+
 func sizeBucket(prompt int) string {
 	for _, b := range sizeBuckets {
 		if prompt < b.under {
@@ -211,6 +226,11 @@ type mainCallState struct {
 	// recording: this session was started or resumed by a build that
 	// writes a retry record.
 	recording bool
+	// loadDeclares: in the build now writing this session, a load
+	// (mcp_advertise) changes the declarations. Unlike recording, it
+	// follows the last writer: a resume by an older build brings the
+	// old loads back.
+	loadDeclares bool
 }
 
 // moveStart marks t as the end of the work before the next model call.
@@ -240,12 +260,19 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		var d struct {
 			Version string `json:"version"`
 		}
-		if json.Unmarshal(r.Data, &d) == nil && recordsRetries(s.a.name, d.Version) {
-			s.recording = true
+		if json.Unmarshal(r.Data, &d) == nil {
+			if recordsRetries(s.a.name, d.Version) {
+				s.recording = true
+			}
+			s.loadDeclares = loadDeclares(s.a.name, d.Version)
 		}
 	case "clear":
 		s.reset = resetClear
-	case "mcp_advertise", "mcp_reload", "skills_reload":
+	case "mcp_advertise":
+		if s.loadDeclares {
+			s.declared()
+		}
+	case "mcp_reload", "skills_reload":
 		s.declared()
 	case "added_directories":
 		// The record is also written at start and after /clear, where it

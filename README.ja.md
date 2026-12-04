@@ -143,7 +143,9 @@ agent-report version                  # --version と同じ
 - `after_reset` — プロンプトが以前に送られたはずのない呼び出し。外れて当然の
   ものです。セッションの最初（`session_start`）、`compaction`・`resume`・`clear`
   の直後、ツール一覧かシステムプロンプトが変わった直後
-  （`tools_or_prompt_changed`）。
+  （`tools_or_prompt_changed`）。nagent v0.8.0 からは、MCP サーバのツールを
+  読み込んでもどちらも変わらない（`mcp_call` を通して呼ぶ）ので、読み込みは
+  リセットに数えません。再読み込みは今までどおり数えます。
 - `by_idle` と `by_prefix_age` — それ以外のすべての呼び出し。前の主ループの
   呼び出しが送った内容を繰り返すもので、その呼び出しが始まった時点で、前の
   呼び出しからどれだけ経っていたかで並べます（`under_30s` 〜 `900s_and_over`）。

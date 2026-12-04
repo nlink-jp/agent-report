@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `main_calls.after_reset`: a load of MCP tools in nagent v0.8.0 or later
+  (its `mcp_advertise` record) no longer counts as
+  `tools_or_prompt_changed`. From v0.8.0 nagent calls loaded tools through
+  `mcp_call` and its declarations and system prompt stay as they were, so
+  the call after a load repeats the one before it and is sorted by time.
+  A session resumed by another build follows the build writing it; a
+  nagent build whose version is not a release tag keeps the older rule.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

@@ -248,6 +248,7 @@ func (a *Aggregator) Add(f transcript.File) {
 	s := sessionState{a: a, laneDefaultRead: laneDefaultRead(a.name, f.Header.Version)}
 	s.reset = resetStart
 	s.recording = recordsRetries(a.name, f.Header.Version)
+	s.loadDeclares = loadDeclares(a.name, f.Header.Version)
 	for _, r := range f.Records {
 		s.record(r, a.inPeriod(r.TS))
 	}
