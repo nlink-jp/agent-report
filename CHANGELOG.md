@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+Read from the records nagent added in v0.9.0 and v0.10.0 (RFP addendum B).
+Each is in nagent's report only, and prints even with nothing counted.
+
+- `notice_turns`: the turns that notices started with no text of the
+  operator's — the runtime's records by outcome (`started`,
+  `held_at_bound`), the notices they carried, the longest chain, and the
+  rounds per turn. They are not in `turns`.
+
 ### Fixed
 
 - `anomalies.unknown_record_kinds` counted the three record kinds nagent

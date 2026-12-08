@@ -28,12 +28,15 @@ type Period struct {
 
 // Runtime is one runtime's summary.
 type Runtime struct {
-	Name          string                 `json:"name"`
-	Transcripts   string                 `json:"transcripts"` // "found" or "missing"
-	Sessions      Sessions               `json:"sessions"`
-	Versions      map[string]int         `json:"versions"` // sessions per runtime version
-	Models        map[string]int         `json:"models"`   // sessions per header model
-	Turns         Turns                  `json:"turns"`
+	Name        string         `json:"name"`
+	Transcripts string         `json:"transcripts"` // "found" or "missing"
+	Sessions    Sessions       `json:"sessions"`
+	Versions    map[string]int `json:"versions"` // sessions per runtime version
+	Models      map[string]int `json:"models"`   // sessions per header model
+	Turns       Turns          `json:"turns"`
+	// nagent only, like the maps below: a pointer the other runtimes
+	// leave nil, so nagent's prints even when it counted nothing.
+	NoticeTurns   *NoticeTurns           `json:"notice_turns,omitzero"`
 	Context       Context                `json:"context"`
 	Tokens        map[string]TokenBucket `json:"tokens"` // per call source
 	TokensByModel map[string]TokenBucket `json:"tokens_by_model"`
@@ -111,6 +114,23 @@ type VersionRow struct {
 type Turns struct {
 	Count         int  `json:"count"`
 	RoundsPerTurn Dist `json:"rounds_per_turn"`
+}
+
+// NoticeTurns describes the turns that notices started (nagent v0.10.0):
+// a background job or an alarm reported while the operator was away, and
+// the model answered with no text of the operator's. They are no operator
+// turns and are not in Turns. ByOutcome counts the runtime's notice_turn
+// records by what came of them — started, or held_at_bound where the
+// runtime held the notices back rather than chain another turn. Notices
+// adds up the notices the started turns carried, MaxChain is the longest
+// run of such turns one after another, and RoundsPerTurn's n is the turns
+// counted. Notices that arrive with the operator's text are the
+// operator's turn and leave no record.
+type NoticeTurns struct {
+	ByOutcome     map[string]int `json:"by_outcome"`
+	Notices       int            `json:"notices"`
+	MaxChain      int            `json:"max_chain"`
+	RoundsPerTurn Dist           `json:"rounds_per_turn"`
 }
 
 // Context describes how large the conversation grew.

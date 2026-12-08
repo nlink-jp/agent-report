@@ -461,6 +461,12 @@ func TestNagentItemsPrintWhenEmpty(t *testing.T) {
 		if tok != want || uses != want || byKind != want {
 			t.Errorf("%s: tokens_by_backend_kind %v, uses %v, main_calls.by_backend_kind %v; want %v", name, tok, uses, byKind, want)
 		}
+		// The items RFP addendum B added.
+		for _, item := range []string{"notice_turns"} {
+			if _, has := r[item]; has != want {
+				t.Errorf("%s: %s present %v; want %v", name, item, has, want)
+			}
+		}
 	}
 }
 

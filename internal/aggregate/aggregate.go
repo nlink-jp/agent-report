@@ -167,20 +167,22 @@ type Aggregator struct {
 	name string
 	opts Options
 
-	rt         Runtime
-	rounds     []float64
-	maxPrompt  []float64
-	elapsed    map[string][]float64
-	mcpElapsed []float64
-	run        map[string][]float64
-	mcpRun     []float64
-	wait       []float64
-	groups     map[string]*groupSum
-	mcpServers map[string]bool
-	mcpTools   map[string]bool
-	promptMain int
-	cachedMain int
-	calls      callSums
+	rt     Runtime
+	rounds []float64
+	// noticeRounds: the rounds of each turn that notices started.
+	noticeRounds []float64
+	maxPrompt    []float64
+	elapsed      map[string][]float64
+	mcpElapsed   []float64
+	run          map[string][]float64
+	mcpRun       []float64
+	wait         []float64
+	groups       map[string]*groupSum
+	mcpServers   map[string]bool
+	mcpTools     map[string]bool
+	promptMain   int
+	cachedMain   int
+	calls        callSums
 }
 
 // New starts an aggregator for the named runtime.
@@ -197,6 +199,7 @@ func New(name string, opts Options) *Aggregator {
 			TokensByModel:       map[string]TokenBucket{},
 			TokensByBackendKind: byNagent(name, map[string]TokenBucket{}),
 			Uses:                byNagent(name, map[string]Use{}),
+			NoticeTurns:         byNagent(name, &NoticeTurns{ByOutcome: map[string]int{}}),
 			Retries:             Retries{ByCause: map[string]int{}, BySource: map[string]int{}, ByModel: map[string]int{}},
 			Tools:               Tools{Builtin: map[string]ToolStat{}},
 			Shell:               Shell{ByLane: map[string]int{}},
@@ -386,8 +389,12 @@ type sessionState struct {
 	a          *Aggregator
 	inTurn     bool
 	turnRounds int
-	pending    []pendingCall // in call order
-	group      *openGroup    // nil unless the response had several calls
+	// inNotice: inside a turn that notices started (nagent v0.10.0), which
+	// is no turn of the operator's. Never set together with inTurn.
+	inNotice     bool
+	noticeRounds int
+	pending      []pendingCall // in call order
+	group        *openGroup    // nil unless the response had several calls
 	// laneDefaultRead: a shell call that declares no lane runs in the
 	// read lane (lagent always; gem-agent since lanes arrived).
 	laneDefaultRead bool
@@ -441,7 +448,7 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 		case "notice_turn":
 			var n noticeTurn
 			if json.Unmarshal(r.Data, &n) == nil {
-				s.noticeTurn(n)
+				s.noticeTurn(n, false)
 			}
 		}
 		return
@@ -477,7 +484,7 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 			unreadable()
 			return
 		}
-		s.noticeTurn(n)
+		s.noticeTurn(n, true)
 	case "compaction":
 		rt.Context.Compactions++
 	case "resumed":
@@ -648,12 +655,18 @@ func (s *sessionState) message(r transcript.Record, m message, counted bool) {
 			return
 		}
 		s.endTurn()
+		s.endNotice()
 		// A turn opened before the period is not counted, nor are the
 		// rounds that answer it.
 		s.inTurn = counted
 	case "assistant":
-		if s.inTurn && counted {
-			s.turnRounds++
+		if counted {
+			switch {
+			case s.inTurn:
+				s.turnRounds++
+			case s.inNotice:
+				s.noticeRounds++
+			}
 		}
 		if len(m.ToolCalls) == 0 {
 			return
@@ -748,22 +761,6 @@ func timedOut(content string) bool {
 	return strings.HasPrefix(last, shellTimeoutMarker) && strings.HasSuffix(last, "]")
 }
 
-// noticeTurn is nagent's record of notices that arrived with no text of
-// the operator's (v0.10.0). Only its outcome is read here.
-type noticeTurn struct {
-	Outcome string `json:"outcome"`
-}
-
-// noticeTurn ends the operator's turn where notices started a turn of
-// their own: nagent writes the record, then the notices as a runtime note,
-// and the rounds that follow answer the notices, not the operator. Notices
-// held back at the bound start nothing.
-func (s *sessionState) noticeTurn(n noticeTurn) {
-	if n.Outcome == "started" {
-		s.endTurn()
-	}
-}
-
 func (s *sessionState) endTurn() {
 	if s.inTurn {
 		s.a.rt.Turns.Count++
@@ -774,6 +771,7 @@ func (s *sessionState) endTurn() {
 
 func (s *sessionState) finish() {
 	s.endTurn()
+	s.endNotice()
 	s.dropPending()
 	if s.sawUsage {
 		s.a.maxPrompt = append(s.a.maxPrompt, float64(s.maxPrompt))
@@ -956,6 +954,12 @@ func (a *Aggregator) recordRun(name string, sec float64) {
 func (a *Aggregator) Result() Runtime {
 	rt := a.rt
 	rt.Turns.RoundsPerTurn = dist(a.rounds)
+	if rt.NoticeTurns != nil {
+		// A copy: Result must not write through the aggregator's pointer.
+		n := *rt.NoticeTurns
+		n.RoundsPerTurn = dist(a.noticeRounds)
+		rt.NoticeTurns = &n
+	}
 	rt.Context.MaxPromptTokensPerSession = dist(a.maxPrompt)
 	if a.promptMain > 0 {
 		rt.Context.CachedShareOfPrompt = round(float64(a.cachedMain)/float64(a.promptMain), 3)
