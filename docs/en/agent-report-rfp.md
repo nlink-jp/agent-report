@@ -172,7 +172,7 @@ A tally written on the spot counts a little differently each time, so whether it
 
 ## Addendum B: reading the records nagent added (2026-12-08)
 
-> Status: draft (awaiting approval)
+> Status: approved (2026-12-08); design to follow
 > Origin: a reading of thirty days of field output (2026-12-08), and the dependency in addendum A.5
 
 ### B.1 Problem Statement
