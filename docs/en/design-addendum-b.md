@@ -1,6 +1,6 @@
 # Design: reading the records nagent added (RFP addendum B)
 
-> Status: approved (2026-12-08), as revised after the first independent verification (chapter 4). The three points put for decision were approved as written
+> Status: approved (2026-12-08), as revised after the first independent verification (chapter 4). The three points put for decision were approved as written. Implemented (2026-12-09; what was checked is in the RFP's discussion log)
 > Requirements: [RFP addendum B](agent-report-rfp.md) (approved 2026-12-08)
 
 How the items of RFP addendum B (why a call missed, what the prefix is made of, the time of model calls, turns that notices started, background jobs and alarms, unknown record kinds) are built. Chapter 1 is the conceptual design, chapter 2 the detailed design, chapter 3 the development plan.

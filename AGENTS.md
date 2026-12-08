@@ -27,8 +27,11 @@ internal/transcript/          JSONL reading (read only; no line limit)
 internal/aggregate/report.go  the report's shape — field order is print order
 internal/aggregate/aggregate.go  counting; the closed sets live here
 internal/aggregate/maincalls.go  main_calls and retries, with their buckets
+internal/aggregate/nagentrecords.go  nagent's v0.9.0+ records: composition,
+                              call time, background, notice turns
 internal/render/              JSON, and the table drawn by walking that JSON
-docs/{en,ja}/    RFP; design-addendum-a (--by-version, first call, after load)
+docs/{en,ja}/    RFP; design-addendum-a (--by-version, first call, after load);
+                 design-addendum-b (the records nagent added from v0.9.0)
 scripts/         codesign / notarize / brew — vendored byte-identical
                  from nlink-jp/.github templates; do not edit here
 ```
@@ -221,9 +224,53 @@ whether they do, and gem-usage-lens is their other consumer.
   shell escape, gem-agent's and nagent's resume notes, lagent's "Runtime
   facts for this session:" (written at start, resume and /clear), and every
   runtime's "note from <runtime>:" late-return notes. A new injected message in either
-  runtime inflates turns until its prefix is added.
+  runtime inflates turns until its prefix is added. nagent's notices also
+  arrive as "note from nagent:" messages; whether they started a turn of
+  their own is told by the `notice_turn` record before them, not by the
+  message (see nagent's v0.9.0+ records above).
 - **Lenient decoding**: message content and tool arguments are decoded as raw
   JSON; a model writing a non-string `access` must not lose the message.
+  The usage fields nagent added from v0.9.0 (`prefix`, `history`,
+  `history_cause`, `since_prev_ms`, `call_ms`, `attempt_ms`,
+  `first_chunk_ms`) are `json.RawMessage` for the same reason and read
+  afterwards with `text` / `millis`: typing one would turn a record that
+  counted before the field existed into an unreadable line. The fields
+  that were there before stay typed.
+- **nagent's v0.9.0+ records** (RFP addendum B,
+  `docs/en/design-addendum-b.md`; `nagentrecords.go`). Six items, nagent
+  only, printed even when empty: maps and tables through `byNagent` as
+  before; the items made of numbers and distributions (`notice_turns`,
+  `background`, `prompt_composition`) are **pointers**, nil for the other
+  runtimes — a struct value would drop out under `omitzero` when nothing
+  was counted. `Result` copies what a pointer holds before filling in the
+  distributions, so it can be called twice.
+  - `by_change`: `changeRow` gives a row of its own only to the pairs of
+    `prefix` and `history` nagent's `prefixtrack.go` writes; everything
+    else is `other`. A changed prefix names the call whatever the history
+    did (the prefix comes first in the request). `unchanged_by_gap` reads
+    nagent's `since_prev_ms`, not this tool's own idle time.
+  - `prompt_composition.first`: two marks, `sawMain` and `sawComposition`,
+    both moved outside the period too — the first record of its kind with
+    no main call before it, counted only if it is in the period. A
+    malformed record is an unreadable line and moves no mark.
+  - `model_call_time` is counted in `addTokens`, under the key the tokens
+    use, so its `calls` cannot drift from `tokens` (intake files included).
+    A time of 0 or less is "not measured" (`millis`).
+  - `background`: `by` is who *caused* the event (nagent sets `model` on
+    `alarm_set`, `alarm_fired`, `job_started`), so it is counted per `op`,
+    never flat. `id`, `origin_session`, `lane`, `exit_status`,
+    `duration_ms`, `late_ms` are not in the struct and are never read.
+  - `notice_turn` (`started`) ends the operator's turn and opens a notice
+    turn (`inNotice`, never set together with `inTurn`); operator text
+    ends it. Like `message`, it is handled before `record`'s early return
+    for uncounted records, so a record stamped before the period still
+    ends what was open. `held_at_bound` changes no turn state.
+  - The closed sets (`prefixWords`, `causeWords`, `partNames`,
+    `backgroundOps`, `backgroundBy`, `noticeOutcomes`) mirror nagent's
+    code as of v0.12.0. A word nagent adds later counts under `other`
+    until it is added here; a non-zero `other` is the signal.
+  - The leak test for these (`plantAddendumB` in `cmd/root_test.go`)
+    plants a path-shaped marker in every string field, read or not.
 - **/clear is not countable**: gem-agent's normal /clear opens a new file and
   writes no record, so the report lists it under `not_recorded`.
 - **`mode_start` is written once per process**, so a resumed session has
@@ -235,3 +282,4 @@ whether they do, and gem-usage-lens is their other consumer.
 
 - RFP: `docs/en/agent-report-rfp.md` (`docs/ja/agent-report-rfp.ja.md`)
 - Design for RFP addendum A: `docs/en/design-addendum-a.md` (`docs/ja/design-addendum-a.ja.md`)
+- Design for RFP addendum B: `docs/en/design-addendum-b.md` (`docs/ja/design-addendum-b.ja.md`)

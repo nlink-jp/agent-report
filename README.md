@@ -83,12 +83,16 @@ zone). Then, per runtime:
 | `sessions` | sessions with activity in the period, resumes |
 | `versions`, `models` | sessions per runtime version and per model |
 | `turns` | operator turns and rounds per turn (n / p50 / p90 / max) |
+| `notice_turns` | nagent only: the turns that notices of a background job or an alarm started with no message of yours — the runtime's records by outcome, the notices they carried, the longest chain, and rounds per turn. They are not in `turns` |
+| `background` | nagent only: background jobs and alarms, counted by event and, for each event, by who caused it |
 | `context` | largest prompt per session, cached share of prompt, compactions |
 | `tokens` | calls and tokens per call source (main loop, risk review, …). For nagent this includes `intake`, the evaluator calls its worker makes when it takes in a task: they are written to a file of their own with no session header, counted here and in the other token tables but not as sessions |
 | `tokens_by_model` | the same calls and tokens per model the runtime asked |
 | `tokens_by_backend_kind` | nagent only: the same calls and tokens per kind of backend (`vertex`, `openai`) |
 | `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read. It is the assignment at the session's start: a session resumed with another one keeps it here, while `tokens_by_backend_kind` follows the calls. A session from a build that did not record its assignment counts under `unrecorded` |
-| `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend) |
+| `main_calls` | the main loop's model calls one at a time: seconds each kept you waiting, seconds lost to retries, and — by prompt size, by what reset the prompt, and by how long ago the call before ended and started — calls, prompt and cached tokens, cache hits, and the wait of a hit and of a miss (for nagent also by kind of backend, and by what the runtime says changed in the request since the call before) |
+| `prompt_composition` | nagent only: what the fixed start of every request is made of — the system prompt by part and the tool declarations, in bytes, as each session started with it — and how often it was recomposed, by cause |
+| `model_call_time` | nagent only: how long the model calls took as the runtime measured them inside the call, per call source — the call's length, the time lost before the attempt that answered, and the time to the first piece of a streamed answer |
 | `retries` | backoff retries of model calls by status, by kind of call and by model, the seconds of backoff, and how many of the sessions come from a build that records retries at all |
 | `tools` | responses with calls, responses with several calls (and, by kind, their calls and the seconds they took one after another and would have taken at once), calls and elapsed / run seconds per built-in tool, calls to unknown names, calls answered without running because their arguments did not parse (`args_invalid`: a call to a tool the model was offered; lagent records it from v0.34.2, nagent always, gem-agent never — see `not_recorded`), MCP calls / servers / tools / elapsed / run seconds. A call through nagent's `mcp_call` (from v0.8.0) counts as a call of the MCP tool the runtime routed it to, whether that tool then ran or was refused, like a call made by that tool's name; one routed to no tool (no such server or tool, arguments that did not parse or are not an object, or no answer before the session ended) counts under `mcp_call` |
 | `shell` | shell calls per lane (read / write / operator / unconfined / unrecorded / other — `unrecorded` is a call that named no lane, including one whose arguments did not parse), timeouts |
@@ -112,7 +116,10 @@ before you send the report.
 
 Turns start at a message you typed; the messages the runtimes inject (session
 facts, resume notes, `!` shell escapes, notes about interrupted calls) do not
-start one.
+start one. In nagent (from v0.10.0) a notice that a background job ended or
+an alarm fired can start a turn while you are away: that turn is counted in
+`notice_turns`, not in `turns`, and it ends the turn of yours before it. A
+notice that arrives together with your next message is part of your turn.
 
 The runtimes run the calls of one model response one after another. A call's
 elapsed seconds run from the end of the previous call in that response (from
@@ -176,6 +183,37 @@ and every row is printed even when empty:
   served it (`vertex`, `openai`). An OpenAI-compatible server may report no
   cached count at all, which reads as a miss, so look at its hits apart from
   Vertex's.
+- `by_change` (nagent only) — every call, by what nagent says changed in its
+  request since the main call before. From v0.9.0 nagent compares the two
+  requests itself and writes the answer on the call's record, so this is
+  the runtime's own account, where `after_reset` is this tool's reading of
+  the records around the call. The rows run from "nothing changed" to "all
+  of it is new":
+  - `unchanged` — the system prompt, the tool declarations and the
+    conversation so far are the same.
+  - `history_compaction`, `history_unknown`, `history_other` — the system
+    prompt and the declarations are the same and the conversation was
+    rewritten: by a compaction, by something nagent could not name, or with
+    a cause this tool does not know.
+  - `system_changed`, `tools_changed`, `both_changed` — the system prompt,
+    the declarations, or both changed. They come first in the request and a
+    cache serves only what matches from the start, so a call is here
+    whatever happened to its conversation.
+  - `first_start`, `first_resume`, `first_clear`, `first_other` — nothing to
+    compare with: the first call of a session, after a resume, after a
+    clear.
+  - `unrecorded` — a call written before nagent v0.9.0. `other` — words, or
+    a pair of words, nagent does not write.
+
+  The rows add up to `main_calls.calls`. A miss in `unchanged` is a miss the
+  runtime's side gives no reason for.
+- `unchanged_by_gap` (nagent only) — the `unchanged` calls, by the time
+  nagent measured from the return of the main call before to the sending of
+  this one (`under_30s` … `900s_and_over`, then `unrecorded` for a call
+  that carries no such time). It shows whether the misses with no reason
+  are the ones that waited. `by_idle` sorts by the same gap as this tool
+  reads it from the records' timestamps, so the two need not agree row by
+  row.
 
 Two more items cut across those tables rather than sharing their calls out:
 
@@ -194,7 +232,8 @@ Two more items cut across those tables rather than sharing their calls out:
 
 These tables show how hits and misses fall; they do not say why. The
 providers do not document how long a cached prompt is kept, and a miss in a
-late row and a miss in an early one are both just misses. Three things the
+late row and a miss in an early one are both just misses. `by_change` says
+what nagent compared, not how the provider keeps its cache. Three things the
 transcripts cannot show limit them further: some changes to the tool list
 leave no record (lagent's `mcp_load`, a tool gem-agent stops advertising),
 so their calls sit in the time tables as plain misses; gem-agent writes its
@@ -208,8 +247,10 @@ carried no token counts — in practice an OpenAI-compatible server that
 ignores `include_usage` (lagent, nagent) — so such calls are absent from
 `tokens` and `main_calls`; `not_recorded.calls_without_usage` says so.
 nagent's own items (`tokens_by_backend_kind`, `uses`,
-`main_calls.by_backend_kind`) are printed even when empty, and left out of
-the other runtimes' reports.
+`main_calls.by_backend_kind`, `main_calls.by_change`,
+`main_calls.unchanged_by_gap`, `notice_turns`, `background`,
+`prompt_composition`, `model_call_time`) are printed even when empty, and
+left out of the other runtimes' reports.
 
 `retry_sec_total` is the part of `wait_sec_total` spent before the attempt
 that answered began — the refused attempts and the backoff after each.
@@ -224,6 +265,73 @@ recorded", not "none". A call that gave up after its last attempt is in
 record for it. Only a retry's cause (an HTTP status, `connection` for a dropped connection
 to an OpenAI-compatible server, or `error`), the kind of call and the model
 are read; nothing else of the record is printed.
+
+### What nagent's newer records add
+
+From v0.9.0 nagent writes more about each request and each call, and from
+v0.10.0 about its background jobs and alarms. The items below are read from
+those records and are in nagent's report only. A session written by an older
+nagent has none of them; `not_recorded.main_call_changes` and
+`not_recorded.model_call_time` say so in the report itself.
+
+`prompt_composition` looks at the part of a request that comes before the
+conversation: the system prompt and the tool declarations. nagent writes a
+record of it before a session's first main call, and again before the first
+main call after anything recomposed it.
+
+- `records` counts them. `by_prefix` sorts them by how the result differed
+  from the one sent before (`first`, `same`, `system`, `tools`, `both`).
+- `by_cause` sorts them by what recomposed it (`start`, `resume`, `clear`,
+  `mcp_reload`, `mcp_settings`, `skills_reload`, `grant`, `mcp_load`), with
+  `prefix_same` — how many of those left it exactly as it was. A record
+  that names two causes counts under both, so the causes can add up to more
+  than `records`.
+- `first` is the size each session started with: the system prompt
+  (`system_bytes`), its parts under nagent's names (`security`, `base`,
+  `project_instructions`, `skills`, `memory`, `mcp_servers`, `mcp_forms`,
+  `mcp_trigger`, `other`; `unlisted` adds up parts this tool has no name
+  for), and the declarations (`decl_builtin` and `decl_mcp` are how many,
+  the `_bytes` items their size), each as n / p10 / p50 / p90 / max.
+
+Read `first` with three things in mind. The sizes are bytes, not tokens.
+Each distribution is taken on its own, so the parts' medians do not add up
+to the median of `system_bytes`. And it is the session's own first prefix: a
+session that began under an older nagent and was resumed by a newer one is
+not in it, while a session whose first call failed, or whose server returned
+no token counts, still is — the record is written before the call.
+
+`model_call_time` is nagent's own clock on each model call, per call source
+(the keys of `tokens`). `calls` is the same number as in `tokens`; `timed`
+is how many of them carry a time, and the rest is taken from those.
+`call_sec` runs from the start of the call to its return, retries and
+backoff included. `attempt_sec_total` adds up only the attempt that
+answered, so `call_sec_total` minus it is time spent before that attempt
+began. `first_chunk_sec` is the time to the first piece of a streamed
+answer; its `n` is the calls that streamed.
+
+Some calls carry no time: every call before v0.9.0, a call that failed and
+wrote no usage record, and `agentic_file_search`, whose record is the sum of
+its child calls. `web_search` and `web_fetch` have a call time and no first
+chunk. `main_calls.wait_sec` is another measure of the main loop's calls —
+this tool's, from the end of the work before the call to its usage record —
+and so the longer of the two.
+
+`background` counts nagent's records of background jobs and alarms: how
+often each thing happened, not how long a job ran or how late an alarm
+fired. `by_op` is keyed by the event (`alarm_set`, `alarm_fired`,
+`alarm_cancelled`, `job_started`, `job_ended`, `job_stopped`,
+`job_timed_out`, `job_failed`, `swept`), and under each event `by` says who
+caused it, in nagent's words. The model sets an alarm and starts a job, so
+those carry `model`; a cancel, a stop, a timeout and a sweep carry who ended
+the thing (`model`, `operator`, `session_end`, `clear`, `timeout`,
+`ceiling`, `startup_sweep`). A job that ended or failed by itself names no
+one and counts under `none`.
+
+`notice_turns` counts the turns those notices started. `by_outcome` is the
+runtime's records: `started`, or `held_at_bound` where nagent held the
+notices back rather than chain another turn. `notices` adds up the notices
+the started turns carried, `max_chain` is the longest run of such turns one
+after another, and the `n` of `rounds_per_turn` is the turns counted.
 
 ### Comparing versions (`--by-version`)
 
@@ -265,6 +373,7 @@ make vuln     # govulncheck
 
 - [RFP](docs/en/agent-report-rfp.md) — the specification and the decisions behind it
 - [Design: comparing versions](docs/en/design-addendum-a.md) — how `--by-version`, `first_call_prompt_tokens` and `after_mcp_load` count
+- [Design: nagent's newer records](docs/en/design-addendum-b.md) — how `by_change`, `prompt_composition`, `model_call_time`, `background` and `notice_turns` count
 
 ## License
 
