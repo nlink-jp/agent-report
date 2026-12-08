@@ -951,3 +951,27 @@ func TestATimeOutOfRangeIsNotMeasured(t *testing.T) {
 		t.Errorf("unreadable lines %d, main calls %d; want 0, 302", rt.Anomalies.UnreadableLines, rt.MainCalls.Calls)
 	}
 }
+
+// Only nagent writes notice_turn. In another runtime's transcript the
+// record means nothing this tool knows, so it ends no turn there: the
+// turns of gem-agent and lagent read as they did before the record was
+// known, and no round goes to an item their reports do not have.
+func TestANoticeTurnEndsNoTurnOfAnotherRuntime(t *testing.T) {
+	s := func() *builder {
+		return newSession("v0.101.0", mainModel).
+			add(0, "message", user("first")).
+			add(1, "message", answer()).
+			add(2, "notice_turn", noticed(1, 1)).
+			add(3, "message", answer()).
+			add(4, "message", answer())
+	}
+	for _, name := range []string{"gem-agent", "lagent"} {
+		rt := runAs(name, Options{}, s())
+		wantTurns(t, rt, 1, 3, 3)
+		if rt.NoticeTurns != nil || rt.Anomalies.UnknownRecordKinds != 0 {
+			t.Errorf("%s: notice_turns %+v, unknown kinds %d; want none", name, rt.NoticeTurns, rt.Anomalies.UnknownRecordKinds)
+		}
+	}
+	rt := runAs("nagent", Options{}, s())
+	wantTurns(t, rt, 1, 1, 1)
+}

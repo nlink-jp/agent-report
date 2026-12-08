@@ -157,10 +157,16 @@ type noticeTurn struct {
 // and the rounds that follow answer the notices, not the operator. Notices
 // held back at the bound start nothing. A record outside the period ends
 // what was open and starts nothing that is counted, as a message does.
+// The other runtimes' turns are left as they are.
 func (s *sessionState) noticeTurn(n noticeTurn, counted bool) {
 	nt := s.a.rt.NoticeTurns
+	if nt == nil {
+		// Only nagent writes the record; in another runtime's transcript
+		// it means nothing this tool knows, and it ends no turn there.
+		return
+	}
 	started := n.Outcome == "started"
-	if counted && nt != nil {
+	if counted {
 		nt.ByOutcome[closedSet(n.Outcome, noticeOutcomes)]++
 		if started {
 			nt.Notices += max(n.Notices, 0)
