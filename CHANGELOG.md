@@ -31,6 +31,11 @@ Each is in nagent's report only, and prints even with nothing counted.
   each session started with (`first`): the system prompt's bytes, its
   parts, and the declarations' counts and bytes, each as n / p10 / p50 /
   p90 / max. Bytes, not tokens.
+- `model_call_time`: how long the model calls took as nagent measured them
+  inside the call, per call source (the keys of `tokens`) — calls, those
+  that carry a time, the call's length (n / p50 / p90 / max, and the
+  total), the total of the attempts that answered (the difference is time
+  spent on retries), and the time to the first piece of a streamed answer.
 
 ### Fixed
 

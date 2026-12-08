@@ -49,6 +49,7 @@ type Runtime struct {
 	Uses                map[string]Use         `json:"uses,omitzero"`
 	MainCalls           MainCalls              `json:"main_calls"`
 	PromptComposition   *PromptComposition     `json:"prompt_composition,omitzero"` // nagent only
+	ModelCallTime       map[string]CallTime    `json:"model_call_time,omitzero"`    // nagent only; per call source
 	Retries             Retries                `json:"retries"`
 	Tools               Tools                  `json:"tools"`
 	Shell               Shell                  `json:"shell"`
@@ -282,6 +283,28 @@ type CompositionParts struct {
 	MCPTrigger          Spread `json:"mcp_trigger"`
 	Other               Spread `json:"other"`
 	Unlisted            Spread `json:"unlisted"`
+}
+
+// CallTime is how long one source's model calls took, as nagent measured
+// them inside the call (v0.9.0, nagent design §19.5). Calls is the usage
+// records of the source, the same number as its Tokens; Timed is those
+// that carry a time, and everything below is taken from them. CallSec
+// runs from the start of the call to its return, retries and backoff
+// included; AttemptSecTotal adds up the attempt that answered alone, so
+// the total's excess over it is time spent before that attempt began.
+// FirstChunkSec is the time to the first piece of a streamed answer, and
+// its n the calls that streamed.
+//
+// MainCalls.WaitSec is another measure of the main loop's calls: this
+// tool's, from the end of the work before to the usage record, and so
+// the longer of the two.
+type CallTime struct {
+	Calls           int     `json:"calls"`
+	Timed           int     `json:"timed"`
+	CallSec         Dist    `json:"call_sec"`
+	CallSecTotal    float64 `json:"call_sec_total"`
+	AttemptSecTotal float64 `json:"attempt_sec_total"`
+	FirstChunkSec   Dist    `json:"first_chunk_sec"`
 }
 
 // CallCell is one row of a MainCalls table. Bucket is one of a fixed

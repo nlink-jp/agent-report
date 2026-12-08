@@ -172,18 +172,20 @@ type Aggregator struct {
 	// noticeRounds: the rounds of each turn that notices started.
 	noticeRounds []float64
 	firstComp    firstComposition
-	maxPrompt    []float64
-	elapsed      map[string][]float64
-	mcpElapsed   []float64
-	run          map[string][]float64
-	mcpRun       []float64
-	wait         []float64
-	groups       map[string]*groupSum
-	mcpServers   map[string]bool
-	mcpTools     map[string]bool
-	promptMain   int
-	cachedMain   int
-	calls        callSums
+	// callTime: nagent's call times per source; nil for the others.
+	callTime   map[string]*callTimeSum
+	maxPrompt  []float64
+	elapsed    map[string][]float64
+	mcpElapsed []float64
+	run        map[string][]float64
+	mcpRun     []float64
+	wait       []float64
+	groups     map[string]*groupSum
+	mcpServers map[string]bool
+	mcpTools   map[string]bool
+	promptMain int
+	cachedMain int
+	calls      callSums
 }
 
 // New starts an aggregator for the named runtime.
@@ -217,6 +219,7 @@ func New(name string, opts Options) *Aggregator {
 		mcpServers: map[string]bool{},
 		mcpTools:   map[string]bool{},
 		calls:      newCallSums(),
+		callTime:   byNagent(name, map[string]*callTimeSum{}),
 	}
 }
 
@@ -249,6 +252,9 @@ type usageRecord struct {
 	History      json.RawMessage `json:"history"`
 	HistoryCause json.RawMessage `json:"history_cause"`
 	SincePrevMS  json.RawMessage `json:"since_prev_ms"`
+	CallMS       json.RawMessage `json:"call_ms"`
+	AttemptMS    json.RawMessage `json:"attempt_ms"`
+	FirstChunkMS json.RawMessage `json:"first_chunk_ms"`
 }
 
 // millis reads a raw JSON number of milliseconds as seconds. ok is false
@@ -287,6 +293,9 @@ func (a *Aggregator) addTokens(r transcript.Record) (u usageRecord, ok bool) {
 	add(rt.TokensByModel, closed(u.Model, modelRe))
 	if rt.TokensByBackendKind != nil {
 		add(rt.TokensByBackendKind, closedSet(u.BackendKind, backendKinds))
+	}
+	if a.callTime != nil {
+		a.addCallTime(src, u)
 	}
 	return u, true
 }
@@ -999,6 +1008,16 @@ func (a *Aggregator) Result() Runtime {
 	rt.Tools.MCP.RunSec = dist(a.mcpRun)
 	rt.Approvals.Gate.OperatorWaitSec = dist(a.wait)
 	rt.MainCalls = a.calls.result(a.name == "nagent")
+	if a.callTime != nil {
+		rt.ModelCallTime = make(map[string]CallTime, len(a.callTime))
+		for src, c := range a.callTime {
+			rt.ModelCallTime[src] = CallTime{
+				Calls: c.calls, Timed: len(c.call), CallSec: dist(c.call),
+				CallSecTotal: round(c.callTotal, 1), AttemptSecTotal: round(c.attemptTotal, 1),
+				FirstChunkSec: dist(c.firstChunk),
+			}
+		}
+	}
 	if rt.PromptComposition != nil {
 		p := *rt.PromptComposition
 		p.First = a.firstComp.result()

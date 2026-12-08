@@ -253,6 +253,17 @@ func TestAddendumBItemsAreNagentsOnly(t *testing.T) {
 			t.Errorf("%s: prompt_composition = %+v; want none", name, rt.PromptComposition)
 		}
 	}
+	timed := func() *builder {
+		return newSession("v0.9.0", mainModel).add(0, "usage", timedCall("main", 1000, 1000, 100))
+	}
+	for _, name := range []string{"gem-agent", "lagent"} {
+		if rt := runAs(name, Options{}, timed()); rt.ModelCallTime != nil {
+			t.Errorf("%s: model_call_time = %+v; want none", name, rt.ModelCallTime)
+		}
+	}
+	if rt.ModelCallTime == nil || len(rt.ModelCallTime) != 0 {
+		t.Errorf("nagent with nothing counted: model_call_time = %+v; want the item, empty", rt.ModelCallTime)
+	}
 	if pc := rt.PromptComposition; pc == nil || pc.ByPrefix == nil || pc.ByCause == nil || pc.Records != 0 || pc.First.N != 0 {
 		t.Errorf("nagent with nothing counted: prompt_composition = %+v; want the item, empty", pc)
 	}
@@ -483,6 +494,9 @@ func TestAnOddNewUsageFieldLosesNoRecord(t *testing.T) {
 	if got := row(t, rt.MainCalls.ByChange, "unrecorded").Calls; got != 3 {
 		t.Errorf("by_change unrecorded = %d; want 3", got)
 	}
+	if got := rt.ModelCallTime["main"]; got != (CallTime{Calls: 3}) {
+		t.Errorf("model_call_time[main] = %+v; want 3 calls, none timed", got)
+	}
 	// The tables that were there before read the same with and without.
 	a, _ := json.Marshal([]any{rt.Tokens, rt.MainCalls.AfterReset, rt.MainCalls.ByIdle, rt.MainCalls.ByPrefixAge, rt.MainCalls.AfterMCPLoad, rt.MainCalls.ByPromptSize})
 	b, _ := json.Marshal([]any{plain.Tokens, plain.MainCalls.AfterReset, plain.MainCalls.ByIdle, plain.MainCalls.ByPrefixAge, plain.MainCalls.AfterMCPLoad, plain.MainCalls.ByPromptSize})
@@ -702,5 +716,106 @@ func TestAnUnreadablePromptComposition(t *testing.T) {
 	rt = runNagent(Options{Since: t0.Add(time.Hour)}, s)
 	if rt.Anomalies.UnreadableLines != 0 || rt.PromptComposition.Records != 0 {
 		t.Errorf("outside the period: unreadable lines %d, records %d", rt.Anomalies.UnreadableLines, rt.PromptComposition.Records)
+	}
+}
+
+// timedCall is a usage record with nagent's times on it, in milliseconds;
+// a time of 0 is left out, as nagent leaves out one it did not measure.
+func timedCall(source string, call, attempt, firstChunk int) map[string]any {
+	u := usage(source, sideModel, 100, 0)
+	for k, v := range map[string]int{"call_ms": call, "attempt_ms": attempt, "first_chunk_ms": firstChunk} {
+		if v != 0 {
+			u[k] = v
+		}
+	}
+	return u
+}
+
+// model_call_time: nagent's own measure of each call, by the source the
+// tokens are counted under.
+func TestModelCallTime(t *testing.T) {
+	s := newSession("v0.9.0", mainModel).
+		add(0, "message", user("go")).
+		add(1, "usage", timedCall("main", 2000, 2000, 500)).
+		add(2, "usage", timedCall("main", 10_000, 4000, 1500)). // retried: 6 s before the attempt that answered
+		add(3, "usage", usage("main", mainModel, 100, 0)).      // written before v0.9.0
+		add(4, "usage", timedCall("risk", 1250, 1250, 0)).      // not streamed
+		add(5, "usage", timedCall("risk", 1349, 1349, 0)).
+		add(6, "usage", timedCall("agentic_file_search", 0, 0, 0)). // the children's sum: no time
+		add(7, "usage", timedCall("/a/later/source", 3000, 3000, 100)).
+		add(8, "usage", map[string]any{"model": sideModel, "prompt": 1, "call_ms": 700, "attempt_ms": 700})
+	rt := runNagent(Options{}, s)
+	want := map[string]CallTime{
+		"main": {Calls: 3, Timed: 2, CallSec: Dist{N: 2, P50: 2, P90: 10, Max: 10}, CallSecTotal: 12, AttemptSecTotal: 6,
+			FirstChunkSec: Dist{N: 2, P50: 0.5, P90: 1.5, Max: 1.5}},
+		// 1.25 and 1.349 s: each is rounded for the distribution, the
+		// total is rounded once.
+		"risk":                {Calls: 2, Timed: 2, CallSec: Dist{N: 2, P50: 1.3, P90: 1.3, Max: 1.3}, CallSecTotal: 2.6, AttemptSecTotal: 2.6},
+		"agentic_file_search": {Calls: 1},
+		Other:                 {Calls: 1, Timed: 1, CallSec: Dist{N: 1, P50: 3, P90: 3, Max: 3}, CallSecTotal: 3, AttemptSecTotal: 3, FirstChunkSec: Dist{N: 1, P50: 0.1, P90: 0.1, Max: 0.1}},
+		Unrecorded:            {Calls: 1, Timed: 1, CallSec: Dist{N: 1, P50: 0.7, P90: 0.7, Max: 0.7}, CallSecTotal: 0.7, AttemptSecTotal: 0.7},
+	}
+	if len(rt.ModelCallTime) != len(want) {
+		t.Errorf("model_call_time = %+v; want %+v", rt.ModelCallTime, want)
+	}
+	for src, w := range want {
+		if got := rt.ModelCallTime[src]; got != w {
+			t.Errorf("model_call_time[%s] =\n%+v\nwant\n%+v", src, got, w)
+		}
+	}
+	// The same records under the same keys as the tokens.
+	if len(rt.Tokens) != len(rt.ModelCallTime) {
+		t.Errorf("tokens has %d sources, model_call_time %d", len(rt.Tokens), len(rt.ModelCallTime))
+	}
+	for src, b := range rt.Tokens {
+		if got := rt.ModelCallTime[src].Calls; got != b.Calls {
+			t.Errorf("%s: model_call_time calls %d, tokens calls %d", src, got, b.Calls)
+		}
+	}
+}
+
+// A time of zero or less, or one that is no number, was not measured: the
+// call is counted and not timed. The other times are read only from a
+// call that is timed.
+func TestModelCallTimeLeavesOutWhatWasNotMeasured(t *testing.T) {
+	s := newSession("v0.9.0", mainModel)
+	for i, u := range []map[string]any{
+		with(usage("risk", sideModel, 1, 0), "call_ms", 0),
+		with(usage("risk", sideModel, 1, 0), "call_ms", -4000),
+		with(usage("risk", sideModel, 1, 0), "call_ms", "4000"),
+		with(usage("risk", sideModel, 1, 0), "call_ms", nil),
+		with(usage("risk", sideModel, 1, 0), "call_ms", map[string]int{"ms": 4000}),
+		with(with(usage("risk", sideModel, 1, 0), "attempt_ms", 4000), "first_chunk_ms", 4000), // no call time
+		with(with(with(usage("risk", sideModel, 1, 0), "call_ms", 1000), "attempt_ms", -9000), "first_chunk_ms", 0),
+		with(with(with(usage("risk", sideModel, 1, 0), "call_ms", 1000), "attempt_ms", "900"), "first_chunk_ms", []int{1}),
+	} {
+		s.add(float64(i), "usage", u)
+	}
+	rt := runNagent(Options{}, s)
+	want := CallTime{Calls: 8, Timed: 2, CallSec: Dist{N: 2, P50: 1, P90: 1, Max: 1}, CallSecTotal: 2}
+	if got := rt.ModelCallTime["risk"]; got != want || rt.Anomalies.UnreadableLines != 0 {
+		t.Errorf("model_call_time[risk] = %+v, unreadable lines %d; want %+v and 0", got, rt.Anomalies.UnreadableLines, want)
+	}
+}
+
+// Calls outside the period are not timed; the evaluator calls of an
+// intake record, which has no header, are.
+func TestModelCallTimeOfThePeriodAndOfIntake(t *testing.T) {
+	a := New("nagent", Options{Since: t0.Add(5 * time.Second)})
+	a.Add(newSession("v0.9.0", mainModel).
+		add(0, "usage", timedCall("risk", 9000, 9000, 0)).
+		add(6, "usage", timedCall("risk", 1000, 1000, 0)).f)
+	intake := &builder{}
+	for _, at := range []float64{0, 10} {
+		intake.add(at, "intake", map[string]any{"entry_id": "e", "run_id": "r", "perspective": "p"})
+		intake.add(at+1, "usage", timedCall("intake", 2500, 2500, 0))
+	}
+	a.Add(intake.f)
+	rt := a.Result()
+	if want := (CallTime{Calls: 1, Timed: 1, CallSec: Dist{N: 1, P50: 1, P90: 1, Max: 1}, CallSecTotal: 1, AttemptSecTotal: 1}); rt.ModelCallTime["risk"] != want {
+		t.Errorf("model_call_time[risk] = %+v; want %+v", rt.ModelCallTime["risk"], want)
+	}
+	if want := (CallTime{Calls: 1, Timed: 1, CallSec: Dist{N: 1, P50: 2.5, P90: 2.5, Max: 2.5}, CallSecTotal: 2.5, AttemptSecTotal: 2.5}); rt.ModelCallTime["intake"] != want {
+		t.Errorf("model_call_time[intake] = %+v; want %+v", rt.ModelCallTime["intake"], want)
 	}
 }

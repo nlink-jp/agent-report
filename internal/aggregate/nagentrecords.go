@@ -144,3 +144,35 @@ func (s *sessionState) endNotice() {
 	}
 	s.inNotice, s.noticeRounds = false, 0
 }
+
+// callTimeSum accumulates one source's CallTime.
+type callTimeSum struct {
+	calls                   int
+	call, firstChunk        []float64
+	callTotal, attemptTotal float64
+}
+
+// addCallTime counts one usage record under its source, the key its
+// tokens are counted under, so Calls agrees with Tokens. A record with no
+// call time (written before v0.9.0, or by a call nagent does not time)
+// adds to Calls alone.
+func (a *Aggregator) addCallTime(src string, u usageRecord) {
+	c := a.callTime[src]
+	if c == nil {
+		c = &callTimeSum{}
+		a.callTime[src] = c
+	}
+	c.calls++
+	sec, ok := millis(u.CallMS)
+	if !ok {
+		return
+	}
+	c.call = append(c.call, sec)
+	c.callTotal += sec
+	if sec, ok := millis(u.AttemptMS); ok {
+		c.attemptTotal += sec
+	}
+	if sec, ok := millis(u.FirstChunkMS); ok {
+		c.firstChunk = append(c.firstChunk, sec)
+	}
+}
