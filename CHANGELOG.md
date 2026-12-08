@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `anomalies.unknown_record_kinds` counted the three record kinds nagent
+  added from v0.9.0 on (`prompt_composition`, `background`, `notice_turn`)
+  as kinds no runtime writes. They are known now.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

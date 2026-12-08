@@ -82,6 +82,7 @@ var knownKinds = setOf(
 	"tool_skipped", "assistant_empty", "riskbook_update",
 	"connection_lost", "window_full", "library_log", "model_retry",
 	"tool_args_invalid", "mcp_call_unresolved",
+	"prompt_composition", "background", "notice_turn",
 )
 
 var (
