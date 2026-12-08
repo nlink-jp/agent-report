@@ -445,6 +445,14 @@ func TestByChange(t *testing.T) {
 	if got := total(mc.UnchangedByGap); got != row(t, mc.ByChange, "unchanged").Calls {
 		t.Errorf("unchanged_by_gap adds up to %d; want unchanged's %d", got, row(t, mc.ByChange, "unchanged").Calls)
 	}
+	// Both unchanged calls came within 30 s, so that row of
+	// unchanged_by_gap is the unchanged row under another name: the same
+	// tokens, the same hit, the same waits.
+	want := row(t, mc.ByChange, "unchanged")
+	want.Bucket = "under_30s"
+	if got := row(t, mc.UnchangedByGap, "under_30s"); got != want || got.HitCalls != 1 || got.WaitSecMiss.N != 1 {
+		t.Errorf("unchanged_by_gap under_30s = %+v; want %+v", got, want)
+	}
 }
 
 // The unchanged calls by the gap nagent measured. A call with no gap, or
@@ -974,4 +982,17 @@ func TestANoticeTurnEndsNoTurnOfAnotherRuntime(t *testing.T) {
 	}
 	rt := runAs("nagent", Options{}, s())
 	wantTurns(t, rt, 1, 1, 1)
+}
+
+// records, by_prefix and by_cause count the compositions in the period
+// only, as first does.
+func TestPromptCompositionCountsOnlyThePeriod(t *testing.T) {
+	pc := runNagent(Options{Since: t0.Add(10 * time.Second)}, newSession("v0.9.0", mainModel).
+		add(0, "prompt_composition", composed("first", 100, "start")).
+		add(1, "prompt_composition", composed("same", 100, "mcp_load")).
+		add(20, "prompt_composition", composed("same", 100, "clear", "mcp_reload"))).PromptComposition
+	if pc.Records != 1 || !equal(pc.ByPrefix, map[string]int{"same": 1}) || len(pc.ByCause) != 2 ||
+		pc.ByCause["clear"] != (CompositionCause{Records: 1, PrefixSame: 1}) || pc.ByCause["mcp_reload"] != (CompositionCause{Records: 1, PrefixSame: 1}) || pc.First.N != 0 {
+		t.Errorf("prompt_composition = %+v; want the one record inside the period and no first", pc)
+	}
 }
