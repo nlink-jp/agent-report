@@ -170,6 +170,85 @@ A tally written on the spot counts a little differently each time, so whether it
 - nagent has a proposal, in its RFP addendum D (2026-12-04, draft), to record for its own development the composition of the prefix, whether and why the prefix changed, and the model calls' times.
 - Once nagent emits them, whether this tool reads them is decided anew and written into this RFP. Until then this tool counts by its current inference. It does not ask nagent to record anything for this tool's sake (§3).
 
+## Addendum B: reading the records nagent added (2026-12-08)
+
+> Status: draft (awaiting approval)
+> Origin: a reading of thirty days of field output (2026-12-08), and the dependency in addendum A.5
+
+### B.1 Problem Statement
+
+Addendum A.5 said that once nagent emitted records for its own development, whether this tool reads them would be decided anew. nagent has since emitted these:
+
+| nagent version | Records added | nagent's own grounds |
+|---|---|---|
+| v0.9.0 | A new kind, `prompt_composition`. The `usage` fields `prefix`, `history`, `history_cause` and `since_prev_ms` (main calls only), and `call_ms`, `attempt_ms` and `first_chunk_ms` (every call) | nagent RFP addendum D, design §19 |
+| v0.10.0 | New kinds `background` and `notice_turn` | nagent RFP addendum E, design §20.15 |
+| v0.11.0 | The `usage` field `cache_write` | nagent design §21.4 |
+
+This tool (v0.5.0) reads none of them. A reading of field output (2026-12-08, nagent, thirty days, 5,190 main calls) left three questions the current items cannot answer:
+
+1. 255 cache misses had no rebuild to explain them. They grow once the time since the call before passes two minutes, but the current tables show how misses fall, not why. They cannot tell a miss with the prefix and the conversation both unchanged from one where either had changed.
+2. The first call's input had a median of about 108 thousand tokens. What takes up that size is unknown.
+3. An MCP tool call took a median of 5.2 seconds from the response to its result, and 0.6 seconds for the tool itself. The difference reads as the risk review, but the time the review's model calls took is nowhere in the output.
+
+All three are already written in nagent's records.
+
+Two things in the current output are also wrong:
+
+- **"Unknown record kinds" counts records that are not anomalies**: the field output showed 65. They are the three kinds above, and the records are not broken. The number can no longer tell "the tool is behind the records" from "the records are odd".
+- **Rounds per turn are miscounted**: from nagent v0.10.0, a notice from an alarm or a background job starts a turn. Not counting the notice message (it opens with `note from nagent:`) as an operator turn is right, but that turn's rounds are added to the operator turn before it. `turns.rounds_per_turn` comes out too large in sessions with notices.
+
+### B.2 Functional Specification
+
+nagent only. The output for gem-agent and lagent does not change.
+
+- **Why a call missed** (records from v0.9.0): add a table that splits the main calls by facts the runtime wrote.
+  - Three facts split them: whether the prefix changed since the call before (`prefix`), whether the conversation was rewritten and why (`history`, `history_cause`), and, for calls where neither changed, the time since the call before ended (`since_prev_ms`, sorted into the current time rows).
+  - Each row shows the same numbers as the current tables (calls, prompt and cached tokens, hits, and the wait of a hit and of a miss).
+  - A call without the fields (a record from before v0.9.0) goes in a "not recorded" row. The rows add up to the current `main_calls.calls`.
+  - How the rows are divided, and which row takes a call whose prefix and conversation both changed, is decided in the design.
+- **What the prefix is made of** (records from v0.9.0):
+  - For each session's first prefix, the distribution of the bytes of each part of the system prompt (the nine words nagent fixed), and the count and bytes of the declarations (built-in and MCP apart).
+  - The number of recompositions by cause word, and how many of them left the prefix unchanged.
+- **The time of model calls** (records from v0.9.0): for each kind of call (main, risk and so on, divided as `tokens` is now), the distribution and total of the time taken, the time of the last attempt, and the distribution of the time to the first chunk. A call without the time fields is only counted.
+- **Turns that notices started** (records from v0.10.0):
+  - The number of `notice_turn` records by outcome word (started, held at the bound), and the longest chain.
+  - A turn a notice started is counted apart from operator turns, and its rounds are not added to the operator turn before it (the fix for the miscount in B.1).
+- **Background jobs and alarms** (records from v0.10.0): the number of `background` records by event word and by the word for who ended it.
+- **Unknown record kinds**: the three kinds become known.
+- **By version**: which of the above join the `--by-version` rows is decided in the design.
+- **Output**: numbers and fixed words only, under the current rule, unchanged.
+  - A word from a record (`prefix`, `history`, `history_cause`, cause words, part words, `op`, `by`, `outcome`) is matched against the set nagent fixed; one that does not match is counted as `other`.
+  - `id` and `origin_session` of `background` are not read.
+- **Use in the field**: the same one command as now (`agent-report --runtime nagent --by-version`), unchanged.
+
+### B.3 Design Decisions
+
+- **The runtimes are not changed**: only records nagent already writes are read. This tool did not ask for them (A.5; nagent design §19.15 and §20.15).
+- **The current tables stay**: `after_reset`, `by_idle` and `by_prefix_age` are what this tool infers from the order of the records. For gem-agent, lagent and nagent before v0.9.0 they are the only lead, and they compare with output pasted earlier. The new table is added as another cut, by facts the runtime wrote.
+- **The composition stays in bytes**: nagent counts the parts in bytes. The ratio to tokens varies with language and content (nagent design §19.12), so this tool does not convert them.
+- **Before the version that began recording, "not recorded"**: a call without the fields is not counted as 0 or as "unchanged".
+- **Out of scope**:
+  - Cost in money, and judging the numbers as better or worse (as now).
+  - The distributions of job durations and alarm lateness. If a case arises where the counts are not enough, it is decided anew.
+  - `cache_write`. nagent puts a count in this field only for an OpenAI-compatible destination; on Vertex it is always 0. All field use is on Vertex, and the maintainer's own records hold no record with the field (counted 2026-12-08). No item is added without records to check its reading against.
+  - Reading nagent's telemetry (the local log, OTLP, Cloud Logging).
+  - The size of each MCP server, and the time of each call of an agentic_file_search child. nagent does not write them to the transcript.
+
+### B.4 Development Plan
+
+- Before implementing, write the design (conceptual design, detailed design, development plan). Pass one independent verification and get approval before implementing.
+- The fix for the rounds miscount is its own `fix:` commit, apart from the new items.
+- Tests use synthetic records only.
+- On the maintainer's own records, the numbers must match an independently written script that counts the same way. Those records are thin, though (counted 2026-12-08: 41 main calls with the new fields, 13 `prompt_composition` records, no `background` and no `notice_turn`). The reading of `background` and `notice_turn` is checked against real records made with the maintainer's own configuration, without changing nagent (the same way as the pre-release check of 2026-11-30).
+- On field records, the output is shaped so that the new tables' totals can be checked against the current items inside the output itself (the rows of the why-missed table against `main_calls.calls`, and so on).
+- One independent verification before release.
+- Update the README (English and Japanese), CHANGELOG and AGENTS.md, and move the items into §2's list of items shown.
+
+### B.5 Dependencies
+
+No item depends on another repository's decision. The shape of nagent's records is not part of a stability promise (§7), so when it changes, this tool follows.
+
 ---
 
 ## Discussion Log
