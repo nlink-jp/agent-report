@@ -40,6 +40,8 @@ Each is in nagent's report only, and prints even with nothing counted.
   (`alarm_set`, `alarm_fired`, `job_started`, `job_stopped`, …) and for
   each event by who caused it. Counts only: how long a job ran and how
   late an alarm fired are not read.
+- `not_recorded` (nagent): `main_call_changes` and `model_call_time` say
+  from which nagent version the two items above have anything to read.
 
 ### Fixed
 

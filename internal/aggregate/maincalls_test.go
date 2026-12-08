@@ -500,6 +500,17 @@ func TestNotRecordedIsSaidPerRuntime(t *testing.T) {
 			t.Errorf("nagent's report claims %q is not recorded", key)
 		}
 	}
+	// What nagent's records say from v0.9.0 on, and no other runtime's do.
+	for _, key := range []string{"main_call_changes", "model_call_time"} {
+		if _, ok := n[key]; !ok {
+			t.Errorf("nagent's report does not explain %q", key)
+		}
+		for _, rt := range []string{"gem-agent", "lagent"} {
+			if _, ok := NotRecorded(rt)[key]; ok {
+				t.Errorf("%s's report explains %q, an item it does not have", rt, key)
+			}
+		}
+	}
 	if _, ok := NotRecorded("gem-agent")["args_invalid"]; !ok {
 		t.Error("gem-agent's report does not say args_invalid is never recorded")
 	}

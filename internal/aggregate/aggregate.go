@@ -141,6 +141,8 @@ func NotRecorded(runtime string) map[string]string {
 	case "nagent":
 		m["calls_without_usage"] = callsWithoutUsage("nagent")
 		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown; main_calls.by_backend_kind keeps those calls apart"
+		m["main_call_changes"] = "nagent before v0.9.0 wrote nothing on a usage record about what changed in the request since the main call before (prefix, history, since_prev_ms); those calls are under unrecorded in main_calls.by_change"
+		m["model_call_time"] = "nagent before v0.9.0 wrote no call time on a usage record, and an agentic_file_search record is the sum of its child calls and carries none; model_call_time's timed beside its calls says how many carry one"
 	default:
 		m["calls_without_usage"] = callsWithoutUsage("gem-agent")
 		m["args_invalid"] = "gem-agent receives the model's arguments already parsed and writes no record of refusing a call for them, so args_invalid stays 0"
