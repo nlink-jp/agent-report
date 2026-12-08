@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `anomalies.unknown_record_kinds` counted the three record kinds nagent
   added from v0.9.0 on (`prompt_composition`, `background`, `notice_turn`)
   as kinds no runtime writes. They are known now.
+- `turns.rounds_per_turn` (nagent): since nagent v0.10.0 notices that arrive
+  with no text of the operator's start a turn of their own, and its rounds
+  were added to the operator's turn before it. That turn now ends where the
+  notices' turn starts. `turns.count` is unchanged.
 
 ## [0.5.0] - 2026-12-04
 

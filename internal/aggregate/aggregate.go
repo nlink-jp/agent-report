@@ -431,10 +431,17 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 	// the period is timed from, and compared with, what came before it.
 	s.track(r, counted)
 	if !counted {
-		if r.Kind == "message" {
+		// A record outside the period still ends the turn that was open.
+		switch r.Kind {
+		case "message":
 			var m message
 			if json.Unmarshal(r.Data, &m) == nil {
 				s.message(r, m, false)
+			}
+		case "notice_turn":
+			var n noticeTurn
+			if json.Unmarshal(r.Data, &n) == nil {
+				s.noticeTurn(n)
 			}
 		}
 		return
@@ -464,6 +471,13 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 			a.promptMain += u.Prompt
 			a.cachedMain += u.Cached
 		}
+	case "notice_turn":
+		var n noticeTurn
+		if json.Unmarshal(r.Data, &n) != nil {
+			unreadable()
+			return
+		}
+		s.noticeTurn(n)
 	case "compaction":
 		rt.Context.Compactions++
 	case "resumed":
@@ -732,6 +746,22 @@ func timedOut(content string) bool {
 	content = strings.TrimRight(content, "\n")
 	last := content[strings.LastIndexByte(content, '\n')+1:]
 	return strings.HasPrefix(last, shellTimeoutMarker) && strings.HasSuffix(last, "]")
+}
+
+// noticeTurn is nagent's record of notices that arrived with no text of
+// the operator's (v0.10.0). Only its outcome is read here.
+type noticeTurn struct {
+	Outcome string `json:"outcome"`
+}
+
+// noticeTurn ends the operator's turn where notices started a turn of
+// their own: nagent writes the record, then the notices as a runtime note,
+// and the rounds that follow answer the notices, not the operator. Notices
+// held back at the bound start nothing.
+func (s *sessionState) noticeTurn(n noticeTurn) {
+	if n.Outcome == "started" {
+		s.endTurn()
+	}
 }
 
 func (s *sessionState) endTurn() {
