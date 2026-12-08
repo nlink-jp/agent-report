@@ -54,6 +54,74 @@ const (
 
 var resetOrder = []string{resetStart, resetCompaction, resetResume, resetClear, resetDeclared}
 
+// The rows of MainCalls.ByChange, from a call that sent again what the
+// call before it sent to one whose whole prompt was new.
+const (
+	changeNone              = "unchanged"
+	changeHistoryCompaction = "history_compaction"
+	changeHistoryUnknown    = "history_unknown"
+	changeHistoryOther      = "history_other"
+	changeSystem            = "system_changed"
+	changeTools             = "tools_changed"
+	changeBoth              = "both_changed"
+	changeFirstStart        = "first_start"
+	changeFirstResume       = "first_resume"
+	changeFirstClear        = "first_clear"
+	changeFirstOther        = "first_other"
+)
+
+var changeOrder = []string{
+	changeNone, changeHistoryCompaction, changeHistoryUnknown, changeHistoryOther,
+	changeSystem, changeTools, changeBoth,
+	changeFirstStart, changeFirstResume, changeFirstClear, changeFirstOther,
+	Unrecorded, Other,
+}
+
+// changeRow names the ByChange row of a main call from what nagent wrote
+// on its usage record (nagent design §19): prefix compares the system
+// prompt and the declarations with the call before, history the
+// conversation, and cause says why the conversation is new. Only the
+// pairs nagent writes have a row of their own; anything else is other.
+//
+// The request carries the prefix before the conversation and a cache
+// serves what matches from the start, so a changed prefix names the call
+// whatever the conversation did.
+func changeRow(prefix, history, cause string) string {
+	switch {
+	case prefix == "":
+		return Unrecorded
+	case prefix == "first" && history == "first":
+		switch cause {
+		case "start":
+			return changeFirstStart
+		case "resume":
+			return changeFirstResume
+		case "clear":
+			return changeFirstClear
+		}
+		return changeFirstOther
+	case history != "kept" && history != "rewritten":
+		return Other
+	case prefix == "both":
+		return changeBoth
+	case prefix == "system":
+		return changeSystem
+	case prefix == "tools":
+		return changeTools
+	case prefix != "same":
+		return Other
+	case history == "kept":
+		return changeNone
+	}
+	switch cause {
+	case "compaction":
+		return changeHistoryCompaction
+	case "unknown":
+		return changeHistoryUnknown
+	}
+	return changeHistoryOther
+}
+
 // backendKindOrder is the rows of MainCalls.ByBackendKind: nagent's two
 // kinds, then a record that names none and one that names another.
 var backendKindOrder = []string{"vertex", "openai", Unrecorded, Other}
@@ -145,6 +213,7 @@ type callSums struct {
 	backoffSec                   float64
 	bySize, reset, byIdle, byAge map[string]*cellSum
 	byKind                       map[string]*cellSum
+	byChange, unchangedByGap     map[string]*cellSum
 	first                        []float64
 	afterLoad                    cellSum
 	byVersion                    map[string]*versionSum
@@ -164,6 +233,7 @@ func newCallSums() callSums {
 		bySize: map[string]*cellSum{}, reset: map[string]*cellSum{},
 		byIdle: map[string]*cellSum{}, byAge: map[string]*cellSum{},
 		byKind: map[string]*cellSum{}, byVersion: map[string]*versionSum{},
+		byChange: map[string]*cellSum{}, unchangedByGap: map[string]*cellSum{},
 	}
 }
 
@@ -295,9 +365,9 @@ func table(m map[string]*cellSum, order []string) []CallCell {
 	return out
 }
 
-// result draws MainCalls; withKind adds the table by backend kind, which
-// only nagent records.
-func (c *callSums) result(withKind bool) MainCalls {
+// result draws MainCalls; nagent adds the tables only nagent's records
+// can fill: by backend kind and by what changed since the call before.
+func (c *callSums) result(nagent bool) MainCalls {
 	sizes := make([]string, 0, len(sizeBuckets)+1)
 	for _, b := range sizeBuckets {
 		sizes = append(sizes, b.name)
@@ -308,12 +378,16 @@ func (c *callSums) result(withKind bool) MainCalls {
 		gaps = append(gaps, b.name)
 	}
 	gaps = append(gaps, gapTop)
-	var byKind []CallCell
-	if withKind {
+	var byKind, byChange, unchangedByGap []CallCell
+	if nagent {
 		byKind = table(c.byKind, backendKindOrder)
+		byChange = table(c.byChange, changeOrder)
+		unchangedByGap = table(c.unchangedByGap, append(gaps[:len(gaps):len(gaps)], Unrecorded))
 	}
 	return MainCalls{
 		ByBackendKind:         byKind,
+		ByChange:              byChange,
+		UnchangedByGap:        unchangedByGap,
 		FirstCallPromptTokens: spread(c.first),
 		AfterMCPLoad:          drawCell(&c.afterLoad, afterMCPLoad),
 		Calls:                 c.calls,
@@ -466,7 +540,7 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 			return
 		}
 		if counted {
-			s.mainCall(r.TS, closedSet(u.BackendKind, backendKinds), u.Prompt, u.Cached)
+			s.mainCall(r.TS, closedSet(u.BackendKind, backendKinds), u)
 		}
 		s.sawMain, s.loaded, s.rebuilt = true, false, false
 		s.prevMainStart, s.prevMainEnd, s.reset = s.callStart, r.TS, ""
@@ -482,8 +556,9 @@ func (s *sessionState) declared() {
 	}
 }
 
-// mainCall counts one main-loop call whose usage record was written at ts.
-func (s *sessionState) mainCall(ts time.Time, kind string, prompt, cached int) {
+// mainCall counts one main-loop call whose usage record u was written at ts.
+func (s *sessionState) mainCall(ts time.Time, kind string, u usageRecord) {
+	prompt, cached := u.Prompt, u.Cached
 	c := &s.a.calls
 	c.calls++
 	timed := !s.callStart.IsZero()
@@ -511,6 +586,18 @@ func (s *sessionState) mainCall(ts time.Time, kind string, prompt, cached int) {
 	hit := prompt > 0 && cached*2 >= prompt
 	cell(c.bySize, sizeBucket(prompt)).add(prompt, cached, hit, timed, wait)
 	cell(c.byKind, kind).add(prompt, cached, hit, timed, wait)
+	change := changeRow(text(u.Prefix), text(u.History), text(u.HistoryCause))
+	cell(c.byChange, change).add(prompt, cached, hit, timed, wait)
+	if change == changeNone {
+		// The gap is nagent's own measure, from the return of the main
+		// call before to the sending of this one; ByIdle is this tool's
+		// reading of the same from the records' timestamps.
+		gap := Unrecorded
+		if sec, ok := millis(u.SincePrevMS); ok {
+			gap = gapBucket(sec)
+		}
+		cell(c.unchangedByGap, gap).add(prompt, cached, hit, timed, wait)
+	}
 
 	first := !s.sawMain
 	afterLoad := s.loaded && !s.rebuilt

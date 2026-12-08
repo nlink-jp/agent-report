@@ -467,6 +467,11 @@ func TestNagentItemsPrintWhenEmpty(t *testing.T) {
 				t.Errorf("%s: %s present %v; want %v", name, item, has, want)
 			}
 		}
+		for _, item := range []string{"by_change", "unchanged_by_gap"} {
+			if _, has := mc[item]; has != want {
+				t.Errorf("%s: main_calls.%s present %v; want %v", name, item, has, want)
+			}
+		}
 	}
 }
 

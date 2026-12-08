@@ -238,6 +238,24 @@ type usageRecord struct {
 	Output      int     `json:"output"`
 	Thoughts    int     `json:"thoughts"`
 	Cached      int     `json:"cached"`
+	// The fields nagent added from v0.9.0 on are taken untyped and read
+	// afterwards (word, millis): a record that counted before they existed
+	// must not become an unreadable line because one of them is odd.
+	Prefix       json.RawMessage `json:"prefix"`
+	History      json.RawMessage `json:"history"`
+	HistoryCause json.RawMessage `json:"history_cause"`
+	SincePrevMS  json.RawMessage `json:"since_prev_ms"`
+}
+
+// millis reads a raw JSON number of milliseconds as seconds. ok is false
+// for a missing field, for anything that is no number, and for a value
+// of zero or less: nagent leaves out a time it did not measure.
+func millis(raw json.RawMessage) (sec float64, ok bool) {
+	var ms float64
+	if len(raw) == 0 || json.Unmarshal(raw, &ms) != nil || ms <= 0 {
+		return 0, false
+	}
+	return ms / 1000, true
 }
 
 // addTokens counts one usage record's tokens by source, by model and
@@ -976,7 +994,7 @@ func (a *Aggregator) Result() Runtime {
 	rt.Tools.MCP.ElapsedSec = dist(a.mcpElapsed)
 	rt.Tools.MCP.RunSec = dist(a.mcpRun)
 	rt.Approvals.Gate.OperatorWaitSec = dist(a.wait)
-	rt.MainCalls = a.calls.result(rt.Uses != nil)
+	rt.MainCalls = a.calls.result(a.name == "nagent")
 	if a.opts.ByVersion {
 		rt.ByVersion = a.calls.versionRows()
 	}

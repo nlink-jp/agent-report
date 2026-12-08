@@ -1,6 +1,7 @@
 package aggregate
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -255,5 +256,266 @@ func TestResultLeavesTheAggregatorAlone(t *testing.T) {
 	first, second := a.Result(), a.Result()
 	if first.NoticeTurns.RoundsPerTurn != second.NoticeTurns.RoundsPerTurn || first.NoticeTurns == second.NoticeTurns {
 		t.Errorf("two results: %+v and %+v", first.NoticeTurns, second.NoticeTurns)
+	}
+}
+
+// changed is a main call's usage record with nagent's words on it; a
+// word left empty is left out of the record.
+func changed(prefix, history, cause string, prompt, cached int) map[string]any {
+	u := usage("main", mainModel, prompt, cached)
+	for k, v := range map[string]string{"prefix": prefix, "history": history, "history_cause": cause} {
+		if v != "" {
+			u[k] = v
+		}
+	}
+	return u
+}
+
+func with(u map[string]any, k string, v any) map[string]any {
+	u[k] = v
+	return u
+}
+
+func buckets(cells []CallCell) []string {
+	out := make([]string, 0, len(cells))
+	for _, c := range cells {
+		out = append(out, c.Bucket)
+	}
+	return out
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Every pair of words nagent writes has its row; the rows print in a
+// fixed order, the empty ones too.
+func TestChangeRow(t *testing.T) {
+	for _, c := range []struct{ prefix, history, cause, want string }{
+		{"same", "kept", "", "unchanged"},
+		{"same", "rewritten", "compaction", "history_compaction"},
+		{"same", "rewritten", "unknown", "history_unknown"},
+		{"same", "rewritten", "", "history_other"},
+		{"same", "rewritten", "resume", "history_other"},
+		{"same", "rewritten", "/a/word/of/a/later/version", "history_other"},
+		{"system", "kept", "", "system_changed"},
+		{"tools", "kept", "", "tools_changed"},
+		{"both", "kept", "", "both_changed"},
+		// The prefix and the conversation both changed: the prefix names it.
+		{"system", "rewritten", "compaction", "system_changed"},
+		{"tools", "rewritten", "unknown", "tools_changed"},
+		{"both", "rewritten", "compaction", "both_changed"},
+		{"first", "first", "start", "first_start"},
+		{"first", "first", "resume", "first_resume"},
+		{"first", "first", "clear", "first_clear"},
+		{"first", "first", "", "first_other"},
+		{"first", "first", "compaction", "first_other"},
+		{"first", "first", "unknown", "first_other"},
+		// Written before v0.9.0, whatever else the record says.
+		{"", "", "", Unrecorded},
+		{"", "kept", "start", Unrecorded},
+		// Words outside the sets, a record with no history, and the
+		// pairs nagent does not write.
+		{"/a/word/of/a/later/version", "kept", "", Other},
+		{"same", "/a/word/of/a/later/version", "", Other},
+		{"same", "", "", Other},
+		{"system", "", "", Other},
+		{"same", "first", "start", Other},
+		{"first", "kept", "", Other},
+		{"first", "rewritten", "compaction", Other},
+		{"system", "first", "start", Other},
+		{"tools", "first", "", Other},
+		{"both", "first", "", Other},
+	} {
+		if got := changeRow(c.prefix, c.history, c.cause); got != c.want {
+			t.Errorf("changeRow(%q, %q, %q) = %q; want %q", c.prefix, c.history, c.cause, got, c.want)
+		}
+	}
+}
+
+func TestByChangePrintsEveryRowInOrder(t *testing.T) {
+	mc := New("nagent", Options{}).Result().MainCalls
+	want := []string{"unchanged", "history_compaction", "history_unknown", "history_other",
+		"system_changed", "tools_changed", "both_changed",
+		"first_start", "first_resume", "first_clear", "first_other", "unrecorded", "other"}
+	if got := buckets(mc.ByChange); !sameStrings(got, want) {
+		t.Errorf("by_change rows = %v; want %v", got, want)
+	}
+	want = []string{"under_30s", "30s_to_60s", "60s_to_120s", "120s_to_300s", "300s_to_900s", "900s_and_over", "unrecorded"}
+	if got := buckets(mc.UnchangedByGap); !sameStrings(got, want) {
+		t.Errorf("unchanged_by_gap rows = %v; want %v", got, want)
+	}
+	// And again: drawing the rows must not grow the list they are drawn from.
+	if got := buckets(New("nagent", Options{}).Result().MainCalls.ByIdle); len(got) != 6 {
+		t.Errorf("by_idle rows = %v; want the six gaps", got)
+	}
+	for _, name := range []string{"gem-agent", "lagent"} {
+		if mc := New(name, Options{}).Result().MainCalls; mc.ByChange != nil || mc.UnchangedByGap != nil {
+			t.Errorf("%s: by_change %v, unchanged_by_gap %v; want neither", name, mc.ByChange, mc.UnchangedByGap)
+		}
+	}
+}
+
+// Each main call is in exactly one row of by_change, with its tokens, its
+// hit and its wait as the other tables have them.
+func TestByChange(t *testing.T) {
+	s := newSession("v0.9.0", mainModel).
+		add(0, "message", user("go")).
+		add(2, "usage", changed("first", "first", "start", 1000, 0)).
+		add(3, "usage", with(changed("same", "kept", "", 2000, 1900), "since_prev_ms", 1000)).
+		add(7, "usage", with(changed("same", "kept", "", 3000, 0), "since_prev_ms", 4000)).
+		add(8, "usage", changed("same", "rewritten", "compaction", 500, 0)).
+		add(9, "usage", changed("tools", "rewritten", "compaction", 600, 0)).
+		add(10, "usage", usage("main", mainModel, 700, 700)). // before v0.9.0
+		add(11, "usage", changed("same", "first", "", 800, 0)).
+		add(12, "usage", with(changed("same", "kept", "", 900, 900), "source", "risk")) // not a main call
+	mc := runNagent(Options{}, s).MainCalls
+	for bucket, want := range map[string]CallCell{
+		"first_start":        {Calls: 1, Prompt: 1000, WaitSecMiss: Dist{N: 1, P50: 2, P90: 2, Max: 2}},
+		"unchanged":          {Calls: 2, Prompt: 5000, Cached: 1900, HitCalls: 1, WaitSecHit: Dist{N: 1, P50: 1, P90: 1, Max: 1}, WaitSecMiss: Dist{N: 1, P50: 4, P90: 4, Max: 4}},
+		"history_compaction": {Calls: 1, Prompt: 500, WaitSecMiss: Dist{N: 1, P50: 1, P90: 1, Max: 1}},
+		"tools_changed":      {Calls: 1, Prompt: 600, WaitSecMiss: Dist{N: 1, P50: 1, P90: 1, Max: 1}},
+		"unrecorded":         {Calls: 1, Prompt: 700, Cached: 700, HitCalls: 1, WaitSecHit: Dist{N: 1, P50: 1, P90: 1, Max: 1}},
+		"other":              {Calls: 1, Prompt: 800, WaitSecMiss: Dist{N: 1, P50: 1, P90: 1, Max: 1}},
+		"system_changed":     {},
+	} {
+		want.Bucket = bucket
+		if got := row(t, mc.ByChange, bucket); got != want {
+			t.Errorf("by_change %s = %+v; want %+v", bucket, got, want)
+		}
+	}
+	if mc.Calls != 7 || total(mc.ByChange) != mc.Calls {
+		t.Errorf("calls %d, by_change adds up to %d; want 7 and 7", mc.Calls, total(mc.ByChange))
+	}
+	if got := total(mc.UnchangedByGap); got != row(t, mc.ByChange, "unchanged").Calls {
+		t.Errorf("unchanged_by_gap adds up to %d; want unchanged's %d", got, row(t, mc.ByChange, "unchanged").Calls)
+	}
+}
+
+// The unchanged calls by the gap nagent measured. A call with no gap, or
+// one of zero or less, is unrecorded; a call that is not unchanged is in
+// no row.
+func TestUnchangedByGap(t *testing.T) {
+	s := newSession("v0.9.0", mainModel).add(0, "message", user("go"))
+	at := 1.0
+	call := func(u map[string]any) { s.add(at, "usage", u); at++ }
+	for _, ms := range []any{1, 29_999, 30_000, 59_999.5, 60_000, 119_999, 120_000, 299_999, 300_000, 899_999, 900_000, 86_400_000} {
+		call(with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", ms))
+	}
+	call(changed("same", "kept", "", 1000, 0))                              // no gap
+	call(with(changed("same", "kept", "", 1000, 0), "since_prev_ms", 0))    // not measured
+	call(with(changed("same", "kept", "", 1000, 0), "since_prev_ms", -5))   // not measured
+	call(with(changed("same", "kept", "", 1000, 0), "since_prev_ms", "40")) // no number
+	call(with(changed("same", "kept", "", 1000, 0), "since_prev_ms", nil))  // no number
+	call(with(changed("same", "kept", "", 1000, 0), "since_prev_ms", []int{40_000}))
+	call(with(changed("tools", "kept", "", 1000, 0), "since_prev_ms", 1000)) // not unchanged
+	call(with(changed("first", "first", "start", 1000, 0), "since_prev_ms", 1000))
+	call(with(usage("main", mainModel, 1000, 0), "since_prev_ms", 1000)) // before v0.9.0
+	rt := runNagent(Options{}, s)
+	mc := rt.MainCalls
+	for bucket, want := range map[string]int{
+		"under_30s": 2, "30s_to_60s": 2, "60s_to_120s": 2, "120s_to_300s": 2, "300s_to_900s": 2, "900s_and_over": 2,
+		"unrecorded": 6,
+	} {
+		if got := row(t, mc.UnchangedByGap, bucket).Calls; got != want {
+			t.Errorf("unchanged_by_gap %s = %d calls; want %d", bucket, got, want)
+		}
+	}
+	if got, want := total(mc.UnchangedByGap), row(t, mc.ByChange, "unchanged").Calls; got != 18 || got != want {
+		t.Errorf("unchanged_by_gap adds up to %d, unchanged is %d; want 18 and 18", got, want)
+	}
+	if got := row(t, mc.UnchangedByGap, "unrecorded"); got.Prompt != 6000 || got.HitCalls != 0 {
+		t.Errorf("unchanged_by_gap unrecorded = %+v; want 6000 prompt tokens, no hit", got)
+	}
+	if rt.Anomalies.UnreadableLines != 0 || mc.Calls != 21 {
+		t.Errorf("unreadable lines %d, calls %d; want 0, 21", rt.Anomalies.UnreadableLines, mc.Calls)
+	}
+}
+
+// A new field of the wrong type loses nothing that was counted before the
+// field existed: the record is no unreadable line, its tokens and its
+// call count, and only the new tables read it as carrying nothing.
+func TestAnOddNewUsageFieldLosesNoRecord(t *testing.T) {
+	odd := func(prompt int) map[string]any {
+		u := usage("main", mainModel, prompt, prompt)
+		for _, k := range []string{"prefix", "history", "history_cause"} {
+			u[k] = 7
+		}
+		for _, k := range []string{"since_prev_ms", "call_ms", "attempt_ms", "first_chunk_ms"} {
+			u[k] = "soon"
+		}
+		return u
+	}
+	build := func(u func(int) map[string]any) Runtime {
+		return runNagent(Options{}, newSession("v0.9.0", mainModel).
+			add(0, "message", user("go")).
+			add(1, "usage", u(1000)).
+			add(2, "mcp_advertise", map[string]any{}).
+			add(40, "usage", u(2000)).
+			add(41, "compaction", map[string]any{}).
+			add(42, "usage", u(3000)))
+	}
+	rt := build(odd)
+	plain := build(func(prompt int) map[string]any { return usage("main", mainModel, prompt, prompt) })
+	if rt.Anomalies.UnreadableLines != 0 || rt.Tokens["main"].Calls != 3 || rt.MainCalls.Calls != 3 {
+		t.Fatalf("unreadable lines %d, tokens calls %d, main calls %d; want 0, 3, 3",
+			rt.Anomalies.UnreadableLines, rt.Tokens["main"].Calls, rt.MainCalls.Calls)
+	}
+	if got := row(t, rt.MainCalls.ByChange, "unrecorded").Calls; got != 3 {
+		t.Errorf("by_change unrecorded = %d; want 3", got)
+	}
+	// The tables that were there before read the same with and without.
+	a, _ := json.Marshal([]any{rt.Tokens, rt.MainCalls.AfterReset, rt.MainCalls.ByIdle, rt.MainCalls.ByPrefixAge, rt.MainCalls.AfterMCPLoad, rt.MainCalls.ByPromptSize})
+	b, _ := json.Marshal([]any{plain.Tokens, plain.MainCalls.AfterReset, plain.MainCalls.ByIdle, plain.MainCalls.ByPrefixAge, plain.MainCalls.AfterMCPLoad, plain.MainCalls.ByPromptSize})
+	if string(a) != string(b) {
+		t.Errorf("with odd new fields:\n%s\nwithout:\n%s", a, b)
+	}
+}
+
+// The words nagent writes change no table that was there before them.
+func TestTheNewWordsLeaveTheOldTablesAlone(t *testing.T) {
+	build := func(u func(prefix, history, cause string, prompt, cached int) map[string]any) MainCalls {
+		return runNagent(Options{}, newSession("v0.9.0", mainModel).
+			add(0, "message", user("go")).
+			add(1, "usage", u("first", "first", "start", 1000, 0)).
+			add(2, "mcp_advertise", map[string]any{}).
+			add(40, "usage", with(u("same", "kept", "", 2000, 2000), "since_prev_ms", 900_000)).
+			add(41, "compaction", map[string]any{}).
+			add(42, "usage", u("tools", "rewritten", "compaction", 3000, 0))).MainCalls
+	}
+	mc := build(changed)
+	plain := build(func(_, _, _ string, prompt, cached int) map[string]any {
+		return usage("main", mainModel, prompt, cached)
+	})
+	a, _ := json.Marshal([]any{mc.AfterReset, mc.ByIdle, mc.ByPrefixAge, mc.AfterMCPLoad, mc.ByPromptSize, mc.WaitSec})
+	b, _ := json.Marshal([]any{plain.AfterReset, plain.ByIdle, plain.ByPrefixAge, plain.AfterMCPLoad, plain.ByPromptSize, plain.WaitSec})
+	if string(a) != string(b) {
+		t.Errorf("with the words:\n%s\nwithout:\n%s", a, b)
+	}
+	// By the records' timestamps the second call started as the first
+	// ended; nagent's own gap puts it in the top row. Neither table is
+	// read from the other's measure.
+	if row(t, mc.ByIdle, "under_30s").Calls != 1 || row(t, mc.UnchangedByGap, "900s_and_over").Calls != 1 {
+		t.Errorf("by_idle %+v, unchanged_by_gap %+v", mc.ByIdle, mc.UnchangedByGap)
+	}
+}
+
+// A call outside the period is in neither table.
+func TestByChangeCountsOnlyThePeriod(t *testing.T) {
+	mc := runNagent(Options{Since: t0.Add(10 * time.Second)}, newSession("v0.9.0", mainModel).
+		add(0, "message", user("go")).
+		add(1, "usage", changed("first", "first", "start", 1000, 0)).
+		add(2, "usage", with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", 500)).
+		add(20, "usage", with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", 18_000))).MainCalls
+	if total(mc.ByChange) != 1 || total(mc.UnchangedByGap) != 1 || row(t, mc.ByChange, "first_start").Calls != 0 {
+		t.Errorf("by_change %+v\nunchanged_by_gap %+v\nwant the one call inside the period", mc.ByChange, mc.UnchangedByGap)
 	}
 }

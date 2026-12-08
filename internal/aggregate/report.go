@@ -184,6 +184,28 @@ type TokenBucket struct {
 // (nagent only) takes every call by the kind of backend that served it:
 // an OpenAI-compatible server may report no cached count at all, which
 // reads as a miss, so its calls are kept apart from Vertex's.
+//
+// ByChange (nagent only) takes every call by what nagent says changed in
+// its request since the main call before — nagent compares the two and
+// writes the answer on the usage record, so this is the runtime's word
+// where AfterReset is this tool's reading of the records around the call.
+// unchanged: nothing did. history_*: the system prompt and the
+// declarations are the same and the conversation was rewritten, by a
+// compaction or by a cause nagent could not name. system_changed,
+// tools_changed, both_changed: the system prompt, the declarations or
+// both changed — these come first in the request, so the row holds the
+// call whatever the conversation did. first_*: nothing to compare with,
+// at a start, a resume or a clear. unrecorded: written before nagent
+// v0.9.0. other: words or a pair of words nagent does not write. The
+// rows add up to Calls. A miss in unchanged is one nagent's side gives no
+// reason for; the table says what nagent compared, not how the provider
+// keeps its cache.
+//
+// UnchangedByGap takes the unchanged calls by the time nagent measured
+// from the return of the main call before to the sending of this one,
+// with a last row, unrecorded, for a call that carries no such time. Its
+// rows add up to unchanged's calls. ByIdle sorts by the same gap as read
+// from the records' timestamps, so the two need not agree row by row.
 type MainCalls struct {
 	Calls          int     `json:"calls"`
 	WaitSec        Dist    `json:"wait_sec"`
@@ -202,6 +224,9 @@ type MainCalls struct {
 	ByIdle        []CallCell `json:"by_idle"`
 	ByPrefixAge   []CallCell `json:"by_prefix_age"`
 	ByBackendKind []CallCell `json:"by_backend_kind,omitzero"`
+	// ByChange and UnchangedByGap (nagent only, from v0.9.0's records).
+	ByChange       []CallCell `json:"by_change,omitzero"`
+	UnchangedByGap []CallCell `json:"unchanged_by_gap,omitzero"`
 }
 
 // CallCell is one row of a MainCalls table. Bucket is one of a fixed

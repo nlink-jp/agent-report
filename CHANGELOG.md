@@ -16,6 +16,14 @@ Each is in nagent's report only, and prints even with nothing counted.
   operator's — the runtime's records by outcome (`started`,
   `held_at_bound`), the notices they carried, the longest chain, and the
   rounds per turn. They are not in `turns`.
+- `main_calls.by_change`: every main call by what nagent says changed in
+  its request since the main call before — nothing (`unchanged`), the
+  conversation (`history_*`), the system prompt or the declarations
+  (`system_changed`, `tools_changed`, `both_changed`), or nothing to
+  compare with (`first_*`); `unrecorded` for a call written before nagent
+  v0.9.0. A miss in `unchanged` is one the runtime gives no reason for.
+- `main_calls.unchanged_by_gap`: the `unchanged` calls by the time nagent
+  measured since the main call before returned.
 
 ### Fixed
 
