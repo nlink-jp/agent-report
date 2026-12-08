@@ -488,3 +488,158 @@ func TestNoHomeAndNoVariableIsAnError(t *testing.T) {
 		t.Errorf("with the variable set: err = %v; want none", err)
 	}
 }
+
+// plantAddendumB writes one nagent session that holds the records nagent
+// added from v0.9.0 on, every string field of them carrying the marker in
+// the shape of a path — the fields the report reads and those it does not.
+func plantAddendumB(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".local", "state", "nagent", "sessions", "projects", "-Users-"+marker)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := "/Users/" + marker + "/x"
+	usage := func(ts, source, rest string) string {
+		return `{"ts":"2026-11-20T10:00:` + ts + `Z","kind":"usage","data":{"source":"` + source + `","backend_kind":"vertex","model":"gemini-x","prompt":1000,"output":1,"thoughts":0,` + rest + `}}`
+	}
+	lines := []string{
+		`{"ts":"2026-11-20T10:00:00Z","kind":"session","data":{"schema":2,"version":"v0.11.0","model":"gemini-x"}}`,
+		`{"ts":"2026-11-20T10:00:01Z","kind":"prompt_composition","data":{"causes":["start"],"prefix":"first","system_bytes":5000,` +
+			`"parts":{"security":1000,"base":3000,"memory":400,"` + p + `":600},"decl":{"builtin":21,"builtin_bytes":9000,"mcp":2,"mcp_bytes":700}}}`,
+		`{"ts":"2026-11-20T10:00:02Z","kind":"message","data":{"role":"user","content":"` + marker + `"}}`,
+		usage("04", "main", `"cached":0,"prefix":"first","history":"first","history_cause":"start","call_ms":1500,"attempt_ms":1500,"first_chunk_ms":400`),
+		usage("05", "risk", `"cached":0,"call_ms":700,"attempt_ms":700`),
+		usage("09", "main", `"cached":900,"prefix":"same","history":"kept","since_prev_ms":45000,"call_ms":3000,"attempt_ms":2000,"first_chunk_ms":600`),
+		`{"ts":"2026-11-20T10:00:09.5Z","kind":"message","data":{"role":"assistant","content":"` + marker + `"}}`,
+		`{"ts":"2026-11-20T10:00:10Z","kind":"background","data":{"op":"alarm_set","by":"model","id":"` + p + `","origin_session":"` + p + `","lane":"` + p + `"}}`,
+		`{"ts":"2026-11-20T10:00:11Z","kind":"background","data":{"op":"alarm_fired","by":"model","id":"` + p + `","late_ms":12}}`,
+		`{"ts":"2026-11-20T10:00:12Z","kind":"background","data":{"op":"job_ended","id":"` + p + `","lane":"` + p + `","exit_status":0,"duration_ms":40}}`,
+		`{"ts":"2026-11-20T10:00:13Z","kind":"background","data":{"op":"` + p + `","by":"` + p + `","id":"` + p + `"}}`,
+		`{"ts":"2026-11-20T10:00:14Z","kind":"notice_turn","data":{"outcome":"started","notices":2,"chain":1}}`,
+		`{"ts":"2026-11-20T10:00:14.1Z","kind":"message","data":{"role":"user","content":"note from nagent: ` + marker + `"}}`,
+		usage("16", "main", `"cached":900,"prefix":"`+p+`","history":"`+p+`","history_cause":"`+p+`","since_prev_ms":"`+p+`","call_ms":"`+p+`"`),
+		`{"ts":"2026-11-20T10:00:16.5Z","kind":"message","data":{"role":"assistant","content":"` + marker + `"}}`,
+		`{"ts":"2026-11-20T10:00:17Z","kind":"notice_turn","data":{"outcome":"` + p + `","notices":1,"chain":2}}`,
+		`{"ts":"2026-11-20T10:00:18Z","kind":"prompt_composition","data":{"causes":["` + p + `","mcp_load"],"prefix":"` + p + `","system_bytes":5000,"parts":{"base":5000},"decl":{"builtin":21,"builtin_bytes":9000,"mcp":0,"mcp_bytes":0}}}`,
+		`{"ts":"2026-11-20T10:00:19Z","kind":"prompt_composition","data":{"causes":"` + p + `","prefix":"same"}}`,
+	}
+	if err := os.WriteFile(filepath.Join(dir, marker+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// The items RFP addendum B added carry numbers and nagent's own words
+// only: no string of a record reaches the output, read or unread.
+func TestNoTextOfTheNewRecordsReachesTheOutput(t *testing.T) {
+	setHome(t, plantAddendumB(t))
+	for _, args := range [][]string{
+		{"--since", "all"},
+		{"--since", "all", "--json"},
+		{"--since", "all", "--by-version", "--mcp-names"},
+		{"--since", "all", "--by-version", "--mcp-names", "--json"},
+	} {
+		code, stdout, stderr := runCLI(args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+		if strings.Contains(stdout, marker) || strings.Contains(stderr, marker) {
+			t.Errorf("%v: transcript text leaked into the output:\n%s", args, stdout)
+		}
+	}
+}
+
+// The new items as the command prints them: the JSON's numbers, and the
+// table carrying the same.
+func TestTheNewItemsInTheReport(t *testing.T) {
+	setHome(t, plantAddendumB(t))
+	code, stdout, _ := runCLI("--since", "all", "--json", "--runtime", "nagent")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var rep aggregate.Report
+	if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
+		t.Fatal(err)
+	}
+	n := rep.Runtimes[0]
+	if n.Anomalies.UnknownRecordKinds != 0 || n.Anomalies.UnreadableLines != 1 {
+		t.Errorf("anomalies = %+v; want no unknown kind and the one composition that is no record", n.Anomalies)
+	}
+	if n.Turns.Count != 1 || n.Turns.RoundsPerTurn.Max != 1 {
+		t.Errorf("turns = %+v; want one turn of one round", n.Turns)
+	}
+	nt := n.NoticeTurns
+	if nt.ByOutcome["started"] != 1 || nt.ByOutcome["other"] != 1 || nt.Notices != 2 || nt.MaxChain != 1 || nt.RoundsPerTurn.N != 1 || nt.RoundsPerTurn.Max != 1 {
+		t.Errorf("notice_turns = %+v", nt)
+	}
+	bg := n.Background
+	if bg.Records != 4 || bg.ByOp["alarm_set"].By["model"] != 1 || bg.ByOp["job_ended"].By["none"] != 1 || bg.ByOp["other"].By["other"] != 1 {
+		t.Errorf("background = %+v", bg)
+	}
+	change := map[string]int{}
+	for _, c := range n.MainCalls.ByChange {
+		change[c.Bucket] = c.Calls
+	}
+	gap := map[string]int{}
+	for _, c := range n.MainCalls.UnchangedByGap {
+		gap[c.Bucket] = c.Calls
+	}
+	if n.MainCalls.Calls != 3 || change["first_start"] != 1 || change["unchanged"] != 1 || change["other"] != 1 || gap["30s_to_60s"] != 1 {
+		t.Errorf("main calls %d, by_change %v, unchanged_by_gap %v", n.MainCalls.Calls, change, gap)
+	}
+	pc := n.PromptComposition
+	if pc.Records != 2 || pc.ByPrefix["first"] != 1 || pc.ByPrefix["other"] != 1 || pc.ByCause["mcp_load"].Records != 1 || pc.ByCause["other"].Records != 1 ||
+		pc.First.N != 1 || pc.First.SystemBytes.P50 != 5000 || pc.First.Parts.Base.P50 != 3000 || pc.First.Parts.Unlisted.P50 != 600 || pc.First.DeclMCPBytes.P50 != 700 {
+		t.Errorf("prompt_composition = %+v", pc)
+	}
+	m := n.ModelCallTime["main"]
+	if m.Calls != 3 || m.Timed != 2 || m.CallSecTotal != 4.5 || m.AttemptSecTotal != 3.5 || m.FirstChunkSec.N != 2 || n.ModelCallTime["risk"].CallSecTotal != 0.7 {
+		t.Errorf("model_call_time = %+v", n.ModelCallTime)
+	}
+	for _, key := range []string{"main_call_changes", "model_call_time"} {
+		if n.NotRecorded[key] == "" {
+			t.Errorf("not_recorded lacks %q", key)
+		}
+	}
+
+	// The table carries the same values under the same names.
+	_, table, _ := runCLI("--since", "all", "--runtime", "nagent")
+	section := func(name, until string) string {
+		_, rest, ok := strings.Cut(table, "\n"+name+"\n")
+		if !ok {
+			t.Fatalf("the table has no %q:\n%s", strings.TrimSpace(name), table)
+		}
+		body, _, _ := strings.Cut(rest, "\n"+until+"\n")
+		return body
+	}
+	for _, c := range []struct {
+		name, until string
+		want        []string
+	}{
+		{"  notice_turns", "  background", []string{
+			"by_outcome\n      other: 1\n      started: 1\n", "notices: 2\n", "max_chain: 1\n", "rounds_per_turn\n      n: 1\n      p50: 1\n"}},
+		{"  background", "  context", []string{
+			"records: 4\n", "alarm_set\n        records: 1\n        by\n          model: 1\n", "job_ended\n        records: 1\n        by\n          none: 1\n"}},
+		{"    by_change", "    unchanged_by_gap", []string{
+			"bucket: unchanged\n      calls: 1\n      prompt: 1000\n      cached: 900\n      hit_calls: 1\n",
+			"bucket: first_start\n      calls: 1\n", "bucket: other\n      calls: 1\n", "bucket: unrecorded\n      calls: 0\n"}},
+		{"    unchanged_by_gap", "  prompt_composition", []string{
+			"bucket: 30s_to_60s\n      calls: 1\n", "bucket: under_30s\n      calls: 0\n", "bucket: unrecorded\n      calls: 0\n"}},
+		{"  prompt_composition", "  model_call_time", []string{
+			"records: 2\n", "by_prefix\n      first: 1\n      other: 1\n", "mcp_load\n        records: 1\n        prefix_same: 0\n",
+			"first\n      n: 1\n      system_bytes\n        n: 1\n        p10: 5000\n",
+			"base\n          n: 1\n          p10: 3000\n", "unlisted\n          n: 1\n          p10: 600\n",
+			"decl_mcp_bytes\n        n: 1\n        p10: 700\n"}},
+		{"  model_call_time", "  retries", []string{
+			"main\n      calls: 3\n      timed: 2\n      call_sec\n        n: 2\n        p50: 1.5\n        p90: 3\n        max: 3\n      call_sec_total: 4.5\n      attempt_sec_total: 3.5\n      first_chunk_sec\n        n: 2\n",
+			"risk\n      calls: 1\n      timed: 1\n"}},
+	} {
+		body := section(c.name, c.until)
+		for _, want := range c.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("the table's %s lacks %q:\n%s", strings.TrimSpace(c.name), want, body)
+			}
+		}
+	}
+}
