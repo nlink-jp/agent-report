@@ -215,6 +215,22 @@ func TestANoticeTurnStampedBeforeThePeriodIsNotCounted(t *testing.T) {
 	}
 }
 
+// The operator's text ends a notice turn, also where that text is stamped
+// before the period (records out of time order): the rounds after it
+// answer the operator, and are not the notices' turn's.
+func TestOperatorTextStampedBeforeThePeriodEndsTheNoticeTurn(t *testing.T) {
+	rt := runNagent(Options{Since: t0.Add(15 * time.Second)}, newSession("v0.10.0", mainModel).
+		add(20, "notice_turn", noticed(1, 1)).
+		add(20, "message", note()).
+		add(21, "message", answer()).
+		add(5, "message", user("go")).
+		add(22, "message", answer()).
+		add(23, "message", answer()))
+	if want := (Dist{N: 1, P50: 1, P90: 1, Max: 1}); rt.NoticeTurns.RoundsPerTurn != want || rt.Turns.Count != 0 {
+		t.Errorf("notice turns' rounds %+v, turns %d; want one notice turn of 1 round and no turn", rt.NoticeTurns.RoundsPerTurn, rt.Turns.Count)
+	}
+}
+
 // An unreadable notice_turn is counted nowhere but in the unreadable lines.
 func TestAnUnreadableNoticeTurnIsNotCounted(t *testing.T) {
 	s := newSession("v0.10.0", mainModel)
@@ -331,6 +347,7 @@ func sameStrings(a, b []string) bool {
 func TestChangeRow(t *testing.T) {
 	for _, c := range []struct{ prefix, history, cause, want string }{
 		{"same", "kept", "", "unchanged"},
+		{"same", "kept", "compaction", "unchanged"}, // a cause says why a history is new; this one is not
 		{"same", "rewritten", "compaction", "history_compaction"},
 		{"same", "rewritten", "unknown", "history_unknown"},
 		{"same", "rewritten", "", "history_other"},
@@ -720,10 +737,12 @@ func TestAnUnreadablePromptComposition(t *testing.T) {
 	if rt.Anomalies.UnreadableLines != 4 || pc.Records != 1 || pc.First.N != 1 {
 		t.Errorf("unreadable lines %d, records %d, first %d; want 4, 1, 1", rt.Anomalies.UnreadableLines, pc.Records, pc.First.N)
 	}
-	// Outside the period it is not counted as unreadable either.
-	rt = runNagent(Options{Since: t0.Add(time.Hour)}, s)
-	if rt.Anomalies.UnreadableLines != 0 || rt.PromptComposition.Records != 0 {
-		t.Errorf("outside the period: unreadable lines %d, records %d", rt.Anomalies.UnreadableLines, rt.PromptComposition.Records)
+	// Outside the period it is not counted as unreadable either, and it
+	// is still no first prefix: the readable one after it is.
+	rt = runNagent(Options{Since: t0.Add(2500 * time.Millisecond)}, s)
+	if pc := rt.PromptComposition; rt.Sessions.Count != 1 || rt.Anomalies.UnreadableLines != 1 || pc.Records != 1 || pc.First.N != 1 {
+		t.Errorf("a period that starts inside the session: sessions %d, unreadable lines %d, records %d, first %d; want 1, 1, 1, 1",
+			rt.Sessions.Count, rt.Anomalies.UnreadableLines, pc.Records, pc.First.N)
 	}
 }
 
