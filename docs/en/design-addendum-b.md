@@ -1,6 +1,6 @@
 # Design: reading the records nagent added (RFP addendum B)
 
-> Status: awaiting approval, as revised after the first independent verification (chapter 4)
+> Status: approved (2026-12-08), as revised after the first independent verification (chapter 4). The three points put for decision were approved as written
 > Requirements: [RFP addendum B](agent-report-rfp.md) (approved 2026-12-08)
 
 How the items of RFP addendum B (why a call missed, what the prefix is made of, the time of model calls, turns that notices started, background jobs and alarms, unknown record kinds) are built. Chapter 1 is the conceptual design, chapter 2 the detailed design, chapter 3 the development plan.
@@ -160,7 +160,7 @@ The words nagent's code writes today, taken as the sets.
 
 - **What `by` means**: nagent's `by` is who caused the event (the comment on `By*` in `background.go`), not only who ended something. `alarm_set`, `alarm_fired` and `job_started` carry `model`; who ended it appears on `alarm_cancelled`, `job_stopped`, `job_timed_out` and `swept`. A job that ended by itself (`job_ended`) and one that failed (`job_failed`) carry none.
   - So counting the `by` of every record into one table would let the number of alarms set and jobs started decide the count of `model`. The count is split by event word.
-  - RFP B.2 says "by the word for who ended it". That misreads the record and has to be corrected. This is a point for decision at approval (3.2).
+  - RFP B.2 first said "by the word for who ended it". That misread the record, and it was corrected on approval (3.2, point 3).
 - **Fields read**: `op` and `by` of `background`, nothing else.
 - **Output `background`** (an item of `Runtime`; nagent only):
   - `records`: the records in the period.
@@ -249,11 +249,13 @@ All on synthetic records.
   - Done when: the numbers match and `unknown_record_kinds` is 0.
 - **Stage 4: documents and release**: update the README (English and Japanese), CHANGELOG and AGENTS.md, and move the items of RFP addendum B into §2's list of items shown. One independent verification before release. The version is v0.6.0 (a feature addition).
 
-### 3.2 Points for decision at approval
+### 3.2 Points put for decision at approval
+
+All three were approved as written (2026-12-08).
 
 1. **Nothing is added to the `--by-version` rows** (1.3).
 2. **A call whose prefix and conversation both changed goes in a prefix row** (the order of 2.2).
-3. **RFP B.2's "by the word for who ended it" is corrected** (2.6). nagent's `by` is who caused the event, so the requirement becomes "for each event word, the count by the word for who caused it". The RFP is approved, so it is corrected only after approval.
+3. **RFP B.2's "by the word for who ended it" is corrected** (2.6). nagent's `by` is who caused the event, so the requirement becomes "for each event word, the count by the word for who caused it". The RFP is approved, so it was corrected only after approval.
 
 ## 4. Independent verification record
 

@@ -172,7 +172,7 @@ A tally written on the spot counts a little differently each time, so whether it
 
 ## Addendum B: reading the records nagent added (2026-12-08)
 
-> Status: approved (2026-12-08); design to follow
+> Status: approved (2026-12-08); its design is approved too ([design addendum B](design-addendum-b.md))
 > Origin: a reading of thirty days of field output (2026-12-08), and the dependency in addendum A.5
 
 ### B.1 Problem Statement
@@ -214,7 +214,8 @@ nagent only. The output for gem-agent and lagent does not change.
 - **Turns that notices started** (records from v0.10.0):
   - The number of `notice_turn` records by outcome word (started, held at the bound), and the longest chain.
   - A turn a notice started is counted apart from operator turns, and its rounds are not added to the operator turn before it (the fix for the miscount in B.1).
-- **Background jobs and alarms** (records from v0.10.0): the number of `background` records by event word and by the word for who ended it.
+- **Background jobs and alarms** (records from v0.10.0): the number of `background` records for each event word, split by the word for who caused the event.
+  - Corrected 2026-12-08. It first said "by the word for who ended it", but nagent's `by` names who caused the event, not only who ended something (design addendum B, 2.6; finding 1 of the independent verification).
 - **Unknown record kinds**: the three kinds become known.
 - **By version**: which of the above join the `--by-version` rows is decided in the design.
 - **Output**: numbers and fixed words only, under the current rule, unchanged.
