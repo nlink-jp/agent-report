@@ -322,9 +322,9 @@ fired. `by_op` is keyed by the event (`alarm_set`, `alarm_fired`,
 `alarm_cancelled`, `job_started`, `job_ended`, `job_stopped`,
 `job_timed_out`, `job_failed`, `swept`), and under each event `by` says who
 caused it, in nagent's words. The model sets an alarm and starts a job, so
-those carry `model`; a cancel, a stop, a timeout and a sweep carry who ended
-the thing (`model`, `operator`, `session_end`, `clear`, `timeout`,
-`ceiling`, `startup_sweep`). A job that ended or failed by itself names no
+an alarm set, an alarm fired and a job started carry `model`; a cancel, a
+stop, a timeout and a sweep carry who ended the thing (`model`, `operator`,
+`session_end`, `clear`, `timeout`, `ceiling`, `startup_sweep`). A job that ended or failed by itself names no
 one and counts under `none`.
 
 `notice_turns` counts the turns those notices started. `by_outcome` is the

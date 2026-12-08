@@ -297,9 +297,9 @@ nagent は v0.9.0 から、リクエストと呼び出しの 1 つ 1 つにつ�
 ありません。`by_op` は出来事（`alarm_set`・`alarm_fired`・`alarm_cancelled`・
 `job_started`・`job_ended`・`job_stopped`・`job_timed_out`・`job_failed`・`swept`）
 ごとで、その下の `by` が、nagent の言葉で「誰が起こしたか」です。アラームを仕掛け、
-仕事を始めるのはモデルなので、それらには `model` が付きます。取り消し・停止・
-時間切れ・掃除には、終わらせた者（`model`・`operator`・`session_end`・`clear`・
-`timeout`・`ceiling`・`startup_sweep`）が付きます。自分で終わった仕事と失敗した
+仕事を始めるのはモデルなので、仕掛けたアラーム、鳴ったアラーム、始まった仕事には
+`model` が付きます。取り消し・停止・時間切れ・掃除には、終わらせた者（`model`・
+`operator`・`session_end`・`clear`・`timeout`・`ceiling`・`startup_sweep`）が付きます。自分で終わった仕事と失敗した
 仕事は誰の名も持たないので、`none` に数えます。
 
 `notice_turns` は、その知らせが始めたターンを数えます。`by_outcome` はランタイムの

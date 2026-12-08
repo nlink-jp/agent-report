@@ -125,6 +125,7 @@ The words nagent's code writes today, taken as the sets.
   - `first_chunk_sec` (`Dist`): the distribution over records whose `first_chunk_ms` is 1 or more. Its `n` is the number of records holding a first chunk's time.
   - Seconds are rounded to one decimal (as today's `dist` and totals are).
 - **A value not above 0**: nagent writes a measured value as 1 or more and leaves an unmeasured field out. A value not above 0 is taken as "not measured" and enters neither a distribution nor a total.
+  - Made precise after the second verification (chapter 4): a time is read only when it is 1 or more and fits an int64. nagent writes milliseconds as an int64 whole number, so a smaller number (0.5, say) and one that does not fit were not written by nagent; both are taken as "not measured". Without the upper bound, a few hundred absurd values add up beyond a float's range and the report itself cannot be printed. `since_prev_ms` (2.2) is read the same way.
 - **Files without a header**: the evaluator calls at intake (`intake`) count toward `tokens` today. Their time is counted along the same path.
 - **Where it is counted**: `addTokens` — the same record and the same key as the tokens, so `calls` cannot disagree with `tokens`.
 - **Limits (for `not_recorded` and the README)**:
@@ -155,6 +156,7 @@ The words nagent's code writes today, taken as the sets.
   - `rounds_per_turn` (`Dist`): the rounds of the turns notices started. Its `n` is the number of notice turns counted.
 - **What changes in `turns`**: `turns.count` does not change (a notice message still starts no turn, and a turn is counted once, when an open turn is closed). `turns.rounds_per_turn` no longer holds the rounds of notice turns. The CHANGELOG lists it as a fix.
 - **Without the record**: for a runtime or version that writes no `notice_turn`, nothing changes.
+  - Made precise after the second verification (chapter 4): turns are split only in nagent's transcripts. A record of the same name in a gem-agent or lagent transcript means nothing this tool knows, so it changes no turn state there (2.11: the `turns` of gem-agent and lagent do not change at all).
 
 ### 2.6 Background jobs and alarms (`background`)
 
@@ -192,7 +194,7 @@ Two entries are added for nagent.
 - **Fields not read**: `id`, `origin_session` and the like have no place in the structs. They are not read, so they cannot come out.
 - **A new `usage` field of the wrong type**: treated as an absent field (2.2). The record is not lost.
 - **A record of the three kinds with a broken shape**: an unreadable line. A `notice_turn` that does not read leaves the turns' state as it was.
-- **Negative numbers**: byte and token counts are added as received, as in today's aggregation. A time (`*_ms`) not above 0 is "not measured" (2.4, 2.2). A negative `chain` or `notices` is taken as 0.
+- **Negative numbers**: byte and token counts are added as received, as in today's aggregation. A time (`*_ms`) under 1, or one that does not fit an int64, is "not measured" (2.4, 2.2). A negative `chain` or `notices` is taken as 0.
 
 ### 2.11 Test design
 
@@ -279,3 +281,22 @@ One sub-agent looked for gaps and contradictions in this design, held against RF
 | 12 | Wording (`turns` changes from v0.10.0; stage 1's condition for done) | Note | Corrected (1.2, 3.1) |
 
 What the verifier checked and found as designed: the word sets of 2.1 match nagent's code with nothing missing and nothing extra; the versions in which the three kinds and the fields arrived; the rows of `by_change` neither overlap nor leave a call out, and add up to `main_calls.calls`; the order of `notice_turn` (`started`), the notice message and the rounds cannot change; no `notice_turn` is written for a notice delivered with the operator's text; late notices cannot be mixed in and miscounted; `turns.count` does not change; adding to `addTokens` keeps `calls` equal to `tokens`; gem-agent and lagent write neither the three kinds nor the new fields.
+
+### Second pass (before the release, 2026-12-09)
+
+One sub-agent looked for what is wrong in the implemented change (every commit since v0.5.0), held against this design, the code on nagent's writing side, and this repository's rules. It tried mutations on a copy and compared the output with v0.5.0's on synthetic records. It reported 8 findings, none high.
+
+| # | Finding | Weight | Handling |
+|---|---|---|---|
+| 1 | A few hundred records with an absurd number in a time field add up beyond a float's range and the report cannot be printed at all (v0.5.0 printed it) | Medium | Fixed. A time is read only when it is 1 or more and fits an int64 (2.4, 2.10). The test that reproduces it was written first |
+| 2 | `notice_turn` split turns whatever the runtime. A record of that name in a gem-agent transcript sent the rounds after it nowhere. No test pinned either behaviour | Low | Fixed. Turns are split only in nagent's transcripts (2.5). A test pins that the other runtimes' turns do not change |
+| 3 | No test looked at what a row of `unchanged_by_gap` holds (hits, cached tokens, waits) | Low | Test added |
+| 4 | No test looked at `records`, `by_prefix` and `by_cause` of `prompt_composition` counting only the period | Low | Test added |
+| 5 | The README and a code comment did not explain the `model` on `alarm_fired` | Low | README (en/ja) and the comment corrected |
+| 6 | The total of `notices` leaves the range of an integer on two absurd values and turns negative | For reference | Left as it is. It is the weakness today's token totals have, and closing it here alone would not make them agree. Put to the maintainer |
+| 7 | The lower bound of a time: the design says "1 or more", the code read "above 0" | For reference | Aligned to "1 or more", together with 1 |
+| 8 | An empty word inside `causes` counts under `unrecorded`. A record whose `data` is `null` counts as a readable record | For reference | Left as they are. The first follows the rule of 1.2 (empty is `unrecorded`); the second is how the record kinds that were there before are treated |
+
+After the fixes, five of the six mutants the verifier listed as surviving are killed. The one left changes no result on records in time order.
+
+What the verifier checked and found as designed: every key of the new maps passes through a closed set, and no string of a record reaches the output (five mutants that emit a raw key were killed by the leak test); the word sets of 2.1 match nagent v0.12.0's code with nothing missing and nothing extra; the order of the records (`notice_turn`, then the notice message, then the rounds; `prompt_composition` before the call); compared with v0.5.0 on 60 kinds of synthetic record × 3 runtimes × 2 sets of flags, the items that were there before differ only in `turns.rounds_per_turn`, `unknown_record_kinds` and `unreadable_lines`, and only where a record of the three new kinds is present; `turns.count` does not change; the sums agree (`by_change` and `main_calls.calls`, `unchanged_by_gap` and `unchanged`, the `calls` of `model_call_time` and `tokens`, the notice turns counted and the `started` records, `by_op` and `records`); standard library only, no network, no writing; the README's two languages say the same, and what they say matches the code.

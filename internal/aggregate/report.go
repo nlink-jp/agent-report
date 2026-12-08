@@ -147,11 +147,12 @@ type Background struct {
 }
 
 // BackgroundOp is the records of one event. By sorts them by who caused
-// it, in nagent's words: the model sets an alarm and starts a job, so
-// those carry model; a cancel, a stop, a timeout and a sweep carry who
-// ended the thing (the model, the operator, the session's end, a clear,
-// the timeout, the ceiling, the start-up sweep). A job that ended or
-// failed by itself names no one, and counts under none.
+// it, in nagent's words: the model sets an alarm and starts a job, so an
+// alarm set, an alarm fired and a job started carry model; a cancel, a
+// stop, a timeout and a sweep carry who ended the thing (the model, the
+// operator, the session's end, a clear, the timeout, the ceiling, the
+// start-up sweep). A job that ended or failed by itself names no one, and
+// counts under none.
 type BackgroundOp struct {
 	Records int            `json:"records"`
 	By      map[string]int `json:"by"`

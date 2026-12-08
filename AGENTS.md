@@ -255,7 +255,10 @@ whether they do, and gem-usage-lens is their other consumer.
     malformed record is an unreadable line and moves no mark.
   - `model_call_time` is counted in `addTokens`, under the key the tokens
     use, so its `calls` cannot drift from `tokens` (intake files included).
-    A time of 0 or less is "not measured" (`millis`).
+    `millis` reads a time only when it is 1 ms or more and fits an int64 —
+    what nagent writes; anything else is "not measured". Without the upper
+    bound a few hundred absurd values add up to +Inf and `json.Marshal`
+    refuses the whole report.
   - `background`: `by` is who *caused* the event (nagent sets `model` on
     `alarm_set`, `alarm_fired`, `job_started`), so it is counted per `op`,
     never flat. `id`, `origin_session`, `lane`, `exit_status`,
@@ -264,7 +267,9 @@ whether they do, and gem-usage-lens is their other consumer.
     turn (`inNotice`, never set together with `inTurn`); operator text
     ends it. Like `message`, it is handled before `record`'s early return
     for uncounted records, so a record stamped before the period still
-    ends what was open. `held_at_bound` changes no turn state.
+    ends what was open. `held_at_bound` changes no turn state. Only in
+    nagent's transcripts: for another runtime the record ends no turn, so
+    its turns read as before the kind was known.
   - The closed sets (`prefixWords`, `causeWords`, `partNames`,
     `backgroundOps`, `backgroundBy`, `noticeOutcomes`) mirror nagent's
     code as of v0.12.0. A word nagent adds later counts under `other`
