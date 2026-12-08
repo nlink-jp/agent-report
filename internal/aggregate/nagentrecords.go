@@ -8,7 +8,44 @@ var (
 	noticeOutcomes = setOf("started", "held_at_bound")
 	prefixWords    = setOf("first", "same", "system", "tools", "both")
 	causeWords     = setOf("start", "resume", "clear", "mcp_reload", "mcp_settings", "skills_reload", "grant", "mcp_load")
+	backgroundOps  = setOf("alarm_set", "alarm_fired", "alarm_cancelled", "job_started", "job_ended",
+		"job_stopped", "job_timed_out", "job_failed", "swept")
+	backgroundBy = setOf("model", "operator", "session_end", "clear", "timeout", "ceiling", "startup_sweep")
 )
+
+// byNone is the By key of a background record that names no one: nagent
+// leaves the field out of an event nobody caused, so its absence is no
+// gap in the record.
+const byNone = "none"
+
+// backgroundRecord is the part of nagent's background record that is
+// read: the event and who caused it. The job or alarm id, the session it
+// came from, the lane, the exit status and the times are not.
+type backgroundRecord struct {
+	Op string `json:"op"`
+	By string `json:"by"`
+}
+
+// background counts one background record in the period.
+func (a *Aggregator) background(b backgroundRecord) {
+	bg := a.rt.Background
+	if bg == nil {
+		return
+	}
+	bg.Records++
+	op := closedSet(b.Op, backgroundOps)
+	e := bg.ByOp[op]
+	if e.By == nil {
+		e.By = map[string]int{}
+	}
+	e.Records++
+	by := byNone
+	if b.By != "" {
+		by = closedSet(b.By, backgroundBy)
+	}
+	e.By[by]++
+	bg.ByOp[op] = e
+}
 
 // promptComposition is nagent's record of the prefix it composed
 // (v0.9.0, nagent design §19).

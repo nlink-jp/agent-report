@@ -203,6 +203,7 @@ func New(name string, opts Options) *Aggregator {
 			TokensByBackendKind: byNagent(name, map[string]TokenBucket{}),
 			Uses:                byNagent(name, map[string]Use{}),
 			NoticeTurns:         byNagent(name, &NoticeTurns{ByOutcome: map[string]int{}}),
+			Background:          byNagent(name, &Background{ByOp: map[string]BackgroundOp{}}),
 			PromptComposition: byNagent(name, &PromptComposition{
 				ByPrefix: map[string]int{}, ByCause: map[string]CompositionCause{},
 			}),
@@ -516,6 +517,13 @@ func (s *sessionState) record(r transcript.Record, counted bool) {
 			return
 		}
 		s.noticeTurn(n, true)
+	case "background":
+		var b backgroundRecord
+		if json.Unmarshal(r.Data, &b) != nil {
+			unreadable()
+			return
+		}
+		a.background(b)
 	case "compaction":
 		rt.Context.Compactions++
 	case "resumed":

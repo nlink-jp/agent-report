@@ -37,6 +37,7 @@ type Runtime struct {
 	// nagent only, like the maps below: a pointer the other runtimes
 	// leave nil, so nagent's prints even when it counted nothing.
 	NoticeTurns   *NoticeTurns           `json:"notice_turns,omitzero"`
+	Background    *Background            `json:"background,omitzero"` // nagent only
 	Context       Context                `json:"context"`
 	Tokens        map[string]TokenBucket `json:"tokens"` // per call source
 	TokensByModel map[string]TokenBucket `json:"tokens_by_model"`
@@ -133,6 +134,27 @@ type NoticeTurns struct {
 	Notices       int            `json:"notices"`
 	MaxChain      int            `json:"max_chain"`
 	RoundsPerTurn Dist           `json:"rounds_per_turn"`
+}
+
+// Background counts nagent's records of background jobs and alarms
+// (v0.10.0): how often each happened, not how long a job ran or how late
+// an alarm fired. ByOp is keyed by the event — an alarm set, fired or
+// cancelled, a job started, ended, stopped, timed out or failed, and
+// swept for what a start-up found left over.
+type Background struct {
+	Records int                     `json:"records"`
+	ByOp    map[string]BackgroundOp `json:"by_op"`
+}
+
+// BackgroundOp is the records of one event. By sorts them by who caused
+// it, in nagent's words: the model sets an alarm and starts a job, so
+// those carry model; a cancel, a stop, a timeout and a sweep carry who
+// ended the thing (the model, the operator, the session's end, a clear,
+// the timeout, the ceiling, the start-up sweep). A job that ended or
+// failed by itself names no one, and counts under none.
+type BackgroundOp struct {
+	Records int            `json:"records"`
+	By      map[string]int `json:"by"`
 }
 
 // Context describes how large the conversation grew.

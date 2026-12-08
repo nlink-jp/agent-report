@@ -36,6 +36,10 @@ Each is in nagent's report only, and prints even with nothing counted.
   that carry a time, the call's length (n / p50 / p90 / max, and the
   total), the total of the attempts that answered (the difference is time
   spent on retries), and the time to the first piece of a streamed answer.
+- `background`: nagent's records of background jobs and alarms, by event
+  (`alarm_set`, `alarm_fired`, `job_started`, `job_stopped`, …) and for
+  each event by who caused it. Counts only: how long a job ran and how
+  late an alarm fired are not read.
 
 ### Fixed
 

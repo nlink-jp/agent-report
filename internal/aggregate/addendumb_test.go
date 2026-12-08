@@ -253,6 +253,14 @@ func TestAddendumBItemsAreNagentsOnly(t *testing.T) {
 			t.Errorf("%s: prompt_composition = %+v; want none", name, rt.PromptComposition)
 		}
 	}
+	for _, name := range []string{"gem-agent", "lagent"} {
+		if rt := runAs(name, Options{}, newSession("v0.10.0", mainModel).add(0, "background", bg("alarm_set", "model"))); rt.Background != nil {
+			t.Errorf("%s: background = %+v; want none", name, rt.Background)
+		}
+	}
+	if rt.Background == nil || rt.Background.ByOp == nil || rt.Background.Records != 0 {
+		t.Errorf("nagent with nothing counted: background = %+v; want the item, empty", rt.Background)
+	}
 	timed := func() *builder {
 		return newSession("v0.9.0", mainModel).add(0, "usage", timedCall("main", 1000, 1000, 100))
 	}
@@ -817,5 +825,80 @@ func TestModelCallTimeOfThePeriodAndOfIntake(t *testing.T) {
 	}
 	if want := (CallTime{Calls: 1, Timed: 1, CallSec: Dist{N: 1, P50: 2.5, P90: 2.5, Max: 2.5}, CallSecTotal: 2.5, AttemptSecTotal: 2.5}); rt.ModelCallTime["intake"] != want {
 		t.Errorf("model_call_time[intake] = %+v; want %+v", rt.ModelCallTime["intake"], want)
+	}
+}
+
+func bg(op, by string) map[string]any {
+	// The fields the report does not read are here to be left unread.
+	d := map[string]any{"id": "/a/job/id", "lane": "/a/lane", "origin_session": "/a/session", "exit_status": 1, "duration_ms": 5, "late_ms": 7}
+	if op != "" {
+		d["op"] = op
+	}
+	if by != "" {
+		d["by"] = by
+	}
+	return d
+}
+
+// background: nagent's job and alarm records by event, and for each
+// event by who caused it.
+func TestBackground(t *testing.T) {
+	s := newSession("v0.10.0", mainModel)
+	for i, r := range [][2]string{
+		{"alarm_set", "model"}, {"alarm_set", "model"}, {"alarm_fired", "model"},
+		{"alarm_cancelled", "operator"}, {"alarm_cancelled", "clear"}, {"alarm_cancelled", "session_end"},
+		{"job_started", "model"}, {"job_ended", ""}, {"job_failed", ""},
+		{"job_stopped", "model"}, {"job_stopped", "operator"}, {"job_stopped", "ceiling"},
+		{"job_timed_out", "timeout"}, {"swept", "startup_sweep"},
+		{"job_stopped", "/a/later/word"}, {"/a/later/op", "model"}, {"/another/later/op", ""}, {"", "operator"}, {"", ""},
+	} {
+		s.add(float64(i), "background", bg(r[0], r[1]))
+	}
+	rt := runNagent(Options{}, s)
+	b := rt.Background
+	want := map[string]map[string]int{
+		"alarm_set": {"model": 2}, "alarm_fired": {"model": 1},
+		"alarm_cancelled": {"operator": 1, "clear": 1, "session_end": 1},
+		"job_started":     {"model": 1}, "job_ended": {byNone: 1}, "job_failed": {byNone: 1},
+		"job_stopped":   {"model": 1, "operator": 1, "ceiling": 1, Other: 1},
+		"job_timed_out": {"timeout": 1}, "swept": {"startup_sweep": 1},
+		Other: {"model": 1, byNone: 1}, Unrecorded: {"operator": 1, byNone: 1},
+	}
+	if b.Records != 19 || len(b.ByOp) != len(want) {
+		t.Errorf("background = %+v; want 19 records under %d events", b, len(want))
+	}
+	sum := 0
+	for op, by := range want {
+		got := b.ByOp[op]
+		n := 0
+		for _, c := range by {
+			n += c
+		}
+		sum += got.Records
+		if got.Records != n || !equal(got.By, by) {
+			t.Errorf("by_op[%s] = %+v; want %d records, by %v", op, got, n, by)
+		}
+	}
+	if sum != b.Records {
+		t.Errorf("by_op adds up to %d; want records' %d", sum, b.Records)
+	}
+	if rt.Anomalies.UnknownRecordKinds != 0 || rt.Anomalies.UnreadableLines != 0 {
+		t.Errorf("anomalies = %+v; want none", rt.Anomalies)
+	}
+}
+
+// A background record outside the period is not counted; one that does
+// not have the record's shape is an unreadable line.
+func TestBackgroundOfThePeriodAndUnreadable(t *testing.T) {
+	s := newSession("v0.10.0", mainModel).
+		add(0, "background", bg("alarm_set", "model")).
+		add(20, "background", bg("alarm_fired", "model"))
+	s.f.Records = append(s.f.Records,
+		recordRaw(21, "background", `{"op":["alarm_set"]}`),
+		recordRaw(22, "background", `{"op":"alarm_set","by":7}`),
+		recordRaw(23, "background", `"alarm_set"`))
+	rt := runNagent(Options{Since: t0.Add(10 * time.Second)}, s)
+	if b := rt.Background; b.Records != 1 || len(b.ByOp) != 1 || b.ByOp["alarm_fired"].Records != 1 || rt.Anomalies.UnreadableLines != 3 {
+		t.Errorf("background = %+v, unreadable lines %d; want the one alarm fired, 3 lines", b, rt.Anomalies.UnreadableLines)
 	}
 }
