@@ -921,3 +921,33 @@ func TestBackgroundOfThePeriodAndUnreadable(t *testing.T) {
 		t.Errorf("background = %+v, unreadable lines %d; want the one alarm fired, 3 lines", b, rt.Anomalies.UnreadableLines)
 	}
 }
+
+// A time no nagent could have written — it writes whole milliseconds in
+// an int64 — is not measured, like one that is no number. Added up, such
+// values would leave the range of a float and the report could not be
+// printed at all.
+func TestATimeOutOfRangeIsNotMeasured(t *testing.T) {
+	s := newSession("v0.9.0", mainModel).add(0, "message", user("go"))
+	for i := 0; i < 300; i++ {
+		u := with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", 1.7e308)
+		u = with(with(with(u, "call_ms", 1.7e308), "attempt_ms", 1.7e308), "first_chunk_ms", 1.7e308)
+		s.add(float64(i+1), "usage", u)
+	}
+	// Under one millisecond is not a time nagent writes either.
+	s.add(400, "usage", with(with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", 0.5), "call_ms", 0.5))
+	s.add(401, "usage", with(with(with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", 1), "call_ms", 1), "attempt_ms", 9.3e18))
+	rt := runNagent(Options{}, s)
+	if _, err := json.Marshal(rt); err != nil {
+		t.Fatalf("the report cannot be printed: %v", err)
+	}
+	if got := rt.ModelCallTime["main"]; got.Calls != 302 || got.Timed != 1 || got.CallSecTotal != 0 || got.AttemptSecTotal != 0 || got.FirstChunkSec.N != 0 {
+		t.Errorf("model_call_time[main] = %+v; want 302 calls, one timed at a millisecond, nothing else", got)
+	}
+	gaps := rt.MainCalls.UnchangedByGap
+	if row(t, gaps, "unrecorded").Calls != 301 || row(t, gaps, "under_30s").Calls != 1 || row(t, gaps, "900s_and_over").Calls != 0 {
+		t.Errorf("unchanged_by_gap = %+v; want 301 unrecorded and one under 30 s", gaps)
+	}
+	if rt.Anomalies.UnreadableLines != 0 || rt.MainCalls.Calls != 302 {
+		t.Errorf("unreadable lines %d, main calls %d; want 0, 302", rt.Anomalies.UnreadableLines, rt.MainCalls.Calls)
+	}
+}

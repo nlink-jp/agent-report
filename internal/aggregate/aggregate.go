@@ -262,10 +262,13 @@ type usageRecord struct {
 
 // millis reads a raw JSON number of milliseconds as seconds. ok is false
 // for a missing field, for anything that is no number, and for a value
-// of zero or less: nagent leaves out a time it did not measure.
+// nagent does not write: it writes a measured time as a whole number of
+// milliseconds, one or more, in an int64, and leaves out a time it did
+// not measure. The upper bound also keeps any sum of these inside a
+// float's range, so one odd file cannot make the report unprintable.
 func millis(raw json.RawMessage) (sec float64, ok bool) {
 	var ms float64
-	if len(raw) == 0 || json.Unmarshal(raw, &ms) != nil || ms <= 0 {
+	if len(raw) == 0 || json.Unmarshal(raw, &ms) != nil || ms < 1 || ms > math.MaxInt64 {
 		return 0, false
 	}
 	return ms / 1000, true
