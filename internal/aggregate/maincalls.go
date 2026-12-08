@@ -432,6 +432,8 @@ type mainCallState struct {
 	wroteIn map[string]bool
 	// sawMain: the session has shown a main call, in the period or not.
 	sawMain bool
+	// sawComposition: likewise a prompt_composition record.
+	sawComposition bool
 	// loaded: MCP tools were loaded since the last main call; rebuilt:
 	// something else rebuilt the prompt since then (or the session
 	// started), so the next call is not one right after a load alone.
@@ -495,6 +497,21 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 				s.rebuilt = true
 				s.declared()
 			}
+		}
+	case "prompt_composition":
+		var d promptComposition
+		if json.Unmarshal(r.Data, &d) != nil {
+			if counted {
+				s.a.rt.Anomalies.UnreadableLines++
+			}
+			return
+		}
+		// The session's first prefix: the first record of its kind, with
+		// no main call before it. Both marks move outside the period too.
+		first := !s.sawMain && !s.sawComposition
+		s.sawComposition = true
+		if counted {
+			s.a.composition(d, first)
 		}
 	case "model_retry":
 		var d struct {

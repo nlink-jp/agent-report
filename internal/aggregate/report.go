@@ -48,6 +48,7 @@ type Runtime struct {
 	TokensByBackendKind map[string]TokenBucket `json:"tokens_by_backend_kind,omitzero"`
 	Uses                map[string]Use         `json:"uses,omitzero"`
 	MainCalls           MainCalls              `json:"main_calls"`
+	PromptComposition   *PromptComposition     `json:"prompt_composition,omitzero"` // nagent only
 	Retries             Retries                `json:"retries"`
 	Tools               Tools                  `json:"tools"`
 	Shell               Shell                  `json:"shell"`
@@ -227,6 +228,60 @@ type MainCalls struct {
 	// ByChange and UnchangedByGap (nagent only, from v0.9.0's records).
 	ByChange       []CallCell `json:"by_change,omitzero"`
 	UnchangedByGap []CallCell `json:"unchanged_by_gap,omitzero"`
+}
+
+// PromptComposition reads nagent's record of the prefix it composed — the
+// system prompt and the tool declarations, which come before the
+// conversation in every request (nagent v0.9.0). nagent writes one before
+// a session's first main call and before the first main call after
+// anything recomposed the prefix. Records counts them; ByPrefix sorts
+// them by how the prefix differed from the one sent before (first, same,
+// system, tools, both); ByCause by what recomposed it, with how many of
+// those left it the same. A record that names two causes counts under
+// both, so ByCause can add up to more than Records.
+type PromptComposition struct {
+	Records  int                         `json:"records"`
+	ByPrefix map[string]int              `json:"by_prefix"`
+	ByCause  map[string]CompositionCause `json:"by_cause"`
+	First    FirstComposition            `json:"first"`
+}
+
+// CompositionCause is the records that name one cause.
+type CompositionCause struct {
+	Records    int `json:"records"`
+	PrefixSame int `json:"prefix_same"`
+}
+
+// FirstComposition is the size of the prefix a session started with: its
+// first composition record, where no main call came before it — the
+// session's own first, as with FirstCallPromptTokens, so a session that
+// began under a build with no such record is not in it. Sizes are bytes,
+// not tokens, and declarations are counted too. Each distribution is
+// taken on its own: the parts' medians do not add up to SystemBytes'.
+type FirstComposition struct {
+	N                int              `json:"n"`
+	SystemBytes      Spread           `json:"system_bytes"`
+	Parts            CompositionParts `json:"parts"`
+	DeclBuiltin      Spread           `json:"decl_builtin"`
+	DeclBuiltinBytes Spread           `json:"decl_builtin_bytes"`
+	DeclMCP          Spread           `json:"decl_mcp"`
+	DeclMCPBytes     Spread           `json:"decl_mcp_bytes"`
+}
+
+// CompositionParts is the system prompt by part, in bytes, under the
+// names nagent gives the parts. Other is nagent's own remainder; Unlisted
+// adds up the parts this tool has no name for.
+type CompositionParts struct {
+	Security            Spread `json:"security"`
+	Base                Spread `json:"base"`
+	ProjectInstructions Spread `json:"project_instructions"`
+	Skills              Spread `json:"skills"`
+	Memory              Spread `json:"memory"`
+	MCPServers          Spread `json:"mcp_servers"`
+	MCPForms            Spread `json:"mcp_forms"`
+	MCPTrigger          Spread `json:"mcp_trigger"`
+	Other               Spread `json:"other"`
+	Unlisted            Spread `json:"unlisted"`
 }
 
 // CallCell is one row of a MainCalls table. Bucket is one of a fixed

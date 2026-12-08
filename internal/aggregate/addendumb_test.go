@@ -245,6 +245,17 @@ func TestAddendumBItemsAreNagentsOnly(t *testing.T) {
 	if rt.NoticeTurns == nil || rt.NoticeTurns.ByOutcome == nil {
 		t.Errorf("nagent with nothing counted: notice_turns = %+v; want the item, empty", rt.NoticeTurns)
 	}
+	withComposition := func() *builder {
+		return newSession("v0.9.0", mainModel).add(0, "prompt_composition", composed("first", 100, "start"))
+	}
+	for _, name := range []string{"gem-agent", "lagent"} {
+		if rt := runAs(name, Options{}, withComposition()); rt.PromptComposition != nil {
+			t.Errorf("%s: prompt_composition = %+v; want none", name, rt.PromptComposition)
+		}
+	}
+	if pc := rt.PromptComposition; pc == nil || pc.ByPrefix == nil || pc.ByCause == nil || pc.Records != 0 || pc.First.N != 0 {
+		t.Errorf("nagent with nothing counted: prompt_composition = %+v; want the item, empty", pc)
+	}
 }
 
 // Result can be asked twice and answers the same.
@@ -517,5 +528,179 @@ func TestByChangeCountsOnlyThePeriod(t *testing.T) {
 		add(20, "usage", with(changed("same", "kept", "", 1000, 1000), "since_prev_ms", 18_000))).MainCalls
 	if total(mc.ByChange) != 1 || total(mc.UnchangedByGap) != 1 || row(t, mc.ByChange, "first_start").Calls != 0 {
 		t.Errorf("by_change %+v\nunchanged_by_gap %+v\nwant the one call inside the period", mc.ByChange, mc.UnchangedByGap)
+	}
+}
+
+// composed is a prompt_composition record whose system prompt is of
+// system bytes, all of it in the base part.
+func composed(prefix string, system int, causes ...string) map[string]any {
+	return map[string]any{
+		"causes": causes, "prefix": prefix, "system_bytes": system,
+		"parts": map[string]int{"base": system},
+		"decl":  map[string]int{"builtin": 20, "builtin_bytes": 9000, "mcp": 0, "mcp_bytes": 0},
+	}
+}
+
+func one(v float64) Spread { return Spread{N: 1, P10: v, P50: v, P90: v, Max: v} }
+
+func firstSizes(rt Runtime) []float64 {
+	f := rt.PromptComposition.First
+	if f.N != f.SystemBytes.N {
+		panic("first.n is not the number of sizes")
+	}
+	// With one or two sessions the lowest and highest are all there is.
+	switch f.N {
+	case 0:
+		return nil
+	case 1:
+		return []float64{f.SystemBytes.Max}
+	}
+	return []float64{f.SystemBytes.P10, f.SystemBytes.Max}
+}
+
+// The records by prefix and by cause. A record of two causes counts under
+// both; a word twice, or two words this tool does not know, count once.
+func TestPromptCompositionByPrefixAndCause(t *testing.T) {
+	s := newSession("v0.9.0", mainModel).
+		add(0, "prompt_composition", composed("first", 100, "start")).
+		add(1, "prompt_composition", composed("same", 100, "clear", "mcp_reload")).
+		add(2, "prompt_composition", composed("same", 100, "mcp_load", "mcp_load")).
+		add(3, "prompt_composition", composed("tools", 100, "/a/later/word", "/another/later/word", "grant")).
+		add(4, "prompt_composition", composed("both", 100)).
+		add(5, "prompt_composition", map[string]any{"prefix": "system", "system_bytes": 100}).
+		add(6, "prompt_composition", composed("/a/later/word", 100, "mcp_reload")).
+		add(7, "prompt_composition", composed("", 100, "skills_reload", "mcp_settings", "resume"))
+	pc := runNagent(Options{}, s).PromptComposition
+	if pc.Records != 8 {
+		t.Errorf("records = %d; want 8", pc.Records)
+	}
+	if want := map[string]int{"first": 1, "same": 2, "tools": 1, "both": 1, "system": 1, Other: 1, Unrecorded: 1}; !equal(pc.ByPrefix, want) {
+		t.Errorf("by_prefix = %v; want %v", pc.ByPrefix, want)
+	}
+	want := map[string]CompositionCause{
+		"start": {Records: 1}, "clear": {Records: 1, PrefixSame: 1},
+		"mcp_reload": {Records: 2, PrefixSame: 1}, "mcp_load": {Records: 1, PrefixSame: 1},
+		Other: {Records: 1}, "grant": {Records: 1}, Unrecorded: {Records: 2},
+		"skills_reload": {Records: 1}, "mcp_settings": {Records: 1}, "resume": {Records: 1},
+	}
+	if len(pc.ByCause) != len(want) {
+		t.Errorf("by_cause = %v; want %v", pc.ByCause, want)
+	}
+	for k, w := range want {
+		if pc.ByCause[k] != w {
+			t.Errorf("by_cause[%s] = %+v; want %+v", k, pc.ByCause[k], w)
+		}
+	}
+}
+
+// first holds a session's first prefix: the first record of its kind,
+// with no main call before it, where that record is in the period.
+func TestFirstCompositionIsTheSessionsFirstPrefix(t *testing.T) {
+	since := Options{Since: t0.Add(10 * time.Second)}
+	main := func() map[string]any { return usage("main", mainModel, 1000, 0) }
+	for name, c := range map[string]struct {
+		opts Options
+		s    *builder
+		want []float64
+	}{
+		"the first record": {Options{}, newSession("v0.9.0", mainModel).
+			add(0, "prompt_composition", composed("first", 100, "start")).
+			add(1, "usage", main()).
+			add(2, "prompt_composition", composed("tools", 200, "mcp_reload")), []float64{100}},
+		"a second record, before any main call": {Options{}, newSession("v0.9.0", mainModel).
+			add(0, "prompt_composition", composed("first", 100, "start")).
+			add(1, "prompt_composition", composed("first", 200, "start")), []float64{100}},
+		"a first record after a main call": {Options{}, newSession("v0.9.0", mainModel).
+			add(0, "usage", main()). // the session began under an older build
+			add(1, "prompt_composition", composed("first", 100, "resume")), nil},
+		"a first record after a call that is not the main loop's": {Options{}, newSession("v0.9.0", mainModel).
+			add(0, "usage", usage("risk", sideModel, 10, 0)).
+			add(1, "prompt_composition", composed("first", 100, "start")), []float64{100}},
+		"a record outside the period": {since, newSession("v0.9.0", mainModel).
+			add(0, "prompt_composition", composed("first", 100, "start")), nil},
+		"the second record, the first outside the period": {since, newSession("v0.9.0", mainModel).
+			add(0, "prompt_composition", composed("first", 100, "start")).
+			add(20, "prompt_composition", composed("first", 200, "start")), nil},
+		"a first record after a main call outside the period": {since, newSession("v0.9.0", mainModel).
+			add(0, "usage", main()).
+			add(20, "prompt_composition", composed("first", 200, "resume")), nil},
+		"a first record inside the period": {since, newSession("v0.9.0", mainModel).
+			add(0, "message", user("go")).
+			add(20, "prompt_composition", composed("first", 200, "start")), []float64{200}},
+	} {
+		rt := runNagent(c.opts, c.s)
+		if got := firstSizes(rt); len(got) != len(c.want) || (len(got) == 1 && got[0] != c.want[0]) {
+			t.Errorf("%s: first sizes %v; want %v", name, got, c.want)
+		}
+	}
+	// One prefix a session: two sessions, two.
+	rt := runAs("nagent", Options{},
+		newSession("v0.9.0", mainModel).add(0, "prompt_composition", composed("first", 100, "start")),
+		newSession("v0.9.0", mainModel).add(0, "prompt_composition", composed("first", 300, "start")))
+	if got := firstSizes(rt); len(got) != 2 || got[0] != 100 || got[1] != 300 {
+		t.Errorf("two sessions: first sizes %v; want 100 and 300", got)
+	}
+}
+
+// The parts of the first prefix: a part the record does not name is of
+// no bytes, and the parts this tool has no name for are added up.
+func TestFirstCompositionParts(t *testing.T) {
+	rt := runNagent(Options{}, newSession("v0.9.0", mainModel).
+		add(0, "prompt_composition", map[string]any{
+			"causes": []string{"start"}, "prefix": "first", "system_bytes": 1000,
+			"parts": map[string]int{
+				"security": 1, "base": 2, "project_instructions": 3, "skills": 4, "memory": 5,
+				"mcp_servers": 6, "mcp_forms": 7, "other": 9,
+				"/a/later/part": 30, "/another/later/part": 12,
+			},
+			"decl": map[string]int{"builtin": 21, "builtin_bytes": 9000, "mcp": 4, "mcp_bytes": 700},
+		}))
+	want := FirstComposition{
+		N: 1, SystemBytes: one(1000),
+		Parts: CompositionParts{
+			Security: one(1), Base: one(2), ProjectInstructions: one(3), Skills: one(4), Memory: one(5),
+			MCPServers: one(6), MCPForms: one(7), MCPTrigger: one(0), Other: one(9), Unlisted: one(42),
+		},
+		DeclBuiltin: one(21), DeclBuiltinBytes: one(9000), DeclMCP: one(4), DeclMCPBytes: one(700),
+	}
+	if got := rt.PromptComposition.First; got != want {
+		t.Errorf("first =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// The sizes are spread as the first call's prompt is.
+func TestFirstCompositionSpread(t *testing.T) {
+	var bs []*builder
+	for i := 1; i <= 10; i++ {
+		bs = append(bs, newSession("v0.9.0", mainModel).add(0, "prompt_composition", composed("first", i*100, "start")))
+	}
+	f := runAs("nagent", Options{}, bs...).PromptComposition.First
+	if want := (Spread{N: 10, P10: 100, P50: 500, P90: 900, Max: 1000}); f.N != 10 || f.SystemBytes != want || f.Parts.Base != want {
+		t.Errorf("first = %+v; want n 10 and %+v", f, want)
+	}
+	if want := (Spread{N: 10}); f.Parts.Memory != want {
+		t.Errorf("a part no record names = %+v; want ten of no bytes", f.Parts.Memory)
+	}
+}
+
+// A record that does not have the record's shape is an unreadable line,
+// counts nowhere, and is not the session's first prefix.
+func TestAnUnreadablePromptComposition(t *testing.T) {
+	s := newSession("v0.9.0", mainModel)
+	s.f.Records = append(s.f.Records,
+		recordRaw(0, "prompt_composition", `{"causes":"start","prefix":"first","system_bytes":100}`),
+		recordRaw(1, "prompt_composition", `{"causes":["start"],"prefix":"first","parts":["base"]}`),
+		recordRaw(2, "prompt_composition", `{"causes":[7],"prefix":"first"}`),
+		recordRaw(3, "prompt_composition", `"first"`))
+	s.add(4, "prompt_composition", composed("first", 100, "start"))
+	rt := runNagent(Options{}, s)
+	pc := rt.PromptComposition
+	if rt.Anomalies.UnreadableLines != 4 || pc.Records != 1 || pc.First.N != 1 {
+		t.Errorf("unreadable lines %d, records %d, first %d; want 4, 1, 1", rt.Anomalies.UnreadableLines, pc.Records, pc.First.N)
+	}
+	// Outside the period it is not counted as unreadable either.
+	rt = runNagent(Options{Since: t0.Add(time.Hour)}, s)
+	if rt.Anomalies.UnreadableLines != 0 || rt.PromptComposition.Records != 0 {
+		t.Errorf("outside the period: unreadable lines %d, records %d", rt.Anomalies.UnreadableLines, rt.PromptComposition.Records)
 	}
 }

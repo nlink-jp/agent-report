@@ -171,6 +171,7 @@ type Aggregator struct {
 	rounds []float64
 	// noticeRounds: the rounds of each turn that notices started.
 	noticeRounds []float64
+	firstComp    firstComposition
 	maxPrompt    []float64
 	elapsed      map[string][]float64
 	mcpElapsed   []float64
@@ -200,12 +201,15 @@ func New(name string, opts Options) *Aggregator {
 			TokensByBackendKind: byNagent(name, map[string]TokenBucket{}),
 			Uses:                byNagent(name, map[string]Use{}),
 			NoticeTurns:         byNagent(name, &NoticeTurns{ByOutcome: map[string]int{}}),
-			Retries:             Retries{ByCause: map[string]int{}, BySource: map[string]int{}, ByModel: map[string]int{}},
-			Tools:               Tools{Builtin: map[string]ToolStat{}},
-			Shell:               Shell{ByLane: map[string]int{}},
-			Approvals:           Approvals{Auto: AutoApprovals{ByTier: map[string]int{}}, Gate: GateApprovals{BySource: map[string]int{}}},
-			Interventions:       map[string]int{},
-			NotRecorded:         NotRecorded(name),
+			PromptComposition: byNagent(name, &PromptComposition{
+				ByPrefix: map[string]int{}, ByCause: map[string]CompositionCause{},
+			}),
+			Retries:       Retries{ByCause: map[string]int{}, BySource: map[string]int{}, ByModel: map[string]int{}},
+			Tools:         Tools{Builtin: map[string]ToolStat{}},
+			Shell:         Shell{ByLane: map[string]int{}},
+			Approvals:     Approvals{Auto: AutoApprovals{ByTier: map[string]int{}}, Gate: GateApprovals{BySource: map[string]int{}}},
+			Interventions: map[string]int{},
+			NotRecorded:   NotRecorded(name),
 		},
 		elapsed:    map[string][]float64{},
 		run:        map[string][]float64{},
@@ -995,6 +999,11 @@ func (a *Aggregator) Result() Runtime {
 	rt.Tools.MCP.RunSec = dist(a.mcpRun)
 	rt.Approvals.Gate.OperatorWaitSec = dist(a.wait)
 	rt.MainCalls = a.calls.result(a.name == "nagent")
+	if rt.PromptComposition != nil {
+		p := *rt.PromptComposition
+		p.First = a.firstComp.result()
+		rt.PromptComposition = &p
+	}
 	if a.opts.ByVersion {
 		rt.ByVersion = a.calls.versionRows()
 	}

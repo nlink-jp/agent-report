@@ -24,6 +24,13 @@ Each is in nagent's report only, and prints even with nothing counted.
   v0.9.0. A miss in `unchanged` is one the runtime gives no reason for.
 - `main_calls.unchanged_by_gap`: the `unchanged` calls by the time nagent
   measured since the main call before returned.
+- `prompt_composition`: nagent's records of the prefix it composed (the
+  system prompt and the tool declarations) — how many, by how the prefix
+  differed from the one before (`by_prefix`), by what recomposed it and
+  how often that left it the same (`by_cause`), and the size of the prefix
+  each session started with (`first`): the system prompt's bytes, its
+  parts, and the declarations' counts and bytes, each as n / p10 / p50 /
+  p90 / max. Bytes, not tokens.
 
 ### Fixed
 

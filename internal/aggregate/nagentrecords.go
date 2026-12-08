@@ -4,7 +4,108 @@ package aggregate
 // for numbers and for words matched against the closed sets below; no
 // other field of them is read.
 
-var noticeOutcomes = setOf("started", "held_at_bound")
+var (
+	noticeOutcomes = setOf("started", "held_at_bound")
+	prefixWords    = setOf("first", "same", "system", "tools", "both")
+	causeWords     = setOf("start", "resume", "clear", "mcp_reload", "mcp_settings", "skills_reload", "grant", "mcp_load")
+)
+
+// promptComposition is nagent's record of the prefix it composed
+// (v0.9.0, nagent design §19).
+type promptComposition struct {
+	Causes      []string       `json:"causes"`
+	Prefix      string         `json:"prefix"`
+	SystemBytes int            `json:"system_bytes"`
+	Parts       map[string]int `json:"parts"`
+	Decl        struct {
+		Builtin      int `json:"builtin"`
+		BuiltinBytes int `json:"builtin_bytes"`
+		MCP          int `json:"mcp"`
+		MCPBytes     int `json:"mcp_bytes"`
+	} `json:"decl"`
+}
+
+// firstComposition accumulates FirstComposition. parts follows partNames,
+// with the unlisted sum last.
+type firstComposition struct {
+	system, declBuiltin, declBuiltinBytes, declMCP, declMCPBytes []float64
+	parts                                                        [len(partNames) + 1][]float64
+}
+
+// partNames are the parts of the system prompt as nagent names them, in
+// CompositionParts' order.
+var partNames = [...]string{
+	"security", "base", "project_instructions", "skills", "memory",
+	"mcp_servers", "mcp_forms", "mcp_trigger", "other",
+}
+
+// composition counts one prompt_composition record in the period; first
+// marks the session's first prefix.
+func (a *Aggregator) composition(d promptComposition, first bool) {
+	pc := a.rt.PromptComposition
+	if pc == nil {
+		return
+	}
+	pc.Records++
+	pc.ByPrefix[closedSet(d.Prefix, prefixWords)]++
+	// A record counts once under each key, however its words fall on it.
+	keys := map[string]bool{}
+	for _, c := range d.Causes {
+		keys[closedSet(c, causeWords)] = true
+	}
+	if len(keys) == 0 {
+		keys[Unrecorded] = true
+	}
+	for k := range keys {
+		e := pc.ByCause[k]
+		e.Records++
+		if d.Prefix == "same" {
+			e.PrefixSame++
+		}
+		pc.ByCause[k] = e
+	}
+	if !first {
+		return
+	}
+	f := &a.firstComp
+	add := func(to *[]float64, v int) { *to = append(*to, float64(v)) }
+	add(&f.system, d.SystemBytes)
+	add(&f.declBuiltin, d.Decl.Builtin)
+	add(&f.declBuiltinBytes, d.Decl.BuiltinBytes)
+	add(&f.declMCP, d.Decl.MCP)
+	add(&f.declMCPBytes, d.Decl.MCPBytes)
+	// A part the record does not name is a part of no bytes; a name this
+	// tool does not know is added up and never read further.
+	unlisted := 0
+	for name, bytes := range d.Parts {
+		unlisted += bytes
+		for _, known := range partNames {
+			if name == known {
+				unlisted -= bytes
+				break
+			}
+		}
+	}
+	for i, name := range partNames {
+		add(&f.parts[i], d.Parts[name])
+	}
+	add(&f.parts[len(partNames)], unlisted)
+}
+
+func (f *firstComposition) result() FirstComposition {
+	return FirstComposition{
+		N:           len(f.system),
+		SystemBytes: spread(f.system),
+		Parts: CompositionParts{
+			Security: spread(f.parts[0]), Base: spread(f.parts[1]), ProjectInstructions: spread(f.parts[2]),
+			Skills: spread(f.parts[3]), Memory: spread(f.parts[4]), MCPServers: spread(f.parts[5]),
+			MCPForms: spread(f.parts[6]), MCPTrigger: spread(f.parts[7]), Other: spread(f.parts[8]),
+			Unlisted: spread(f.parts[9]),
+		},
+		DeclBuiltin: spread(f.declBuiltin), DeclBuiltinBytes: spread(f.declBuiltinBytes),
+		DeclMCP: spread(f.declMCP), DeclMCPBytes: spread(f.declMCPBytes),
+	}
+}
 
 // noticeTurn is nagent's record of notices that arrived with no text of
 // the operator's (v0.10.0).
