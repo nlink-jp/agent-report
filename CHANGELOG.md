@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 ### Added
 
 Read from the records nagent added in v0.9.0 and v0.10.0 (RFP addendum B).
@@ -52,6 +54,8 @@ Each is in nagent's report only, and prints even with nothing counted.
   with no text of the operator's start a turn of their own, and its rounds
   were added to the operator's turn before it. That turn now ends where the
   notices' turn starts. `turns.count` is unchanged.
+- The Homebrew formula's description names nagent beside gem-agent and
+  lagent.
 
 ## [0.5.0] - 2026-12-04
 
