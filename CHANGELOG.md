@@ -15,12 +15,16 @@ kinds.
 
 - `main_calls.after_reset.model_switch`: the first main call after nagent's
   `/model` (from v0.19.0) sent the conversation to another main model,
-  backend kind or destination, where a miss is expected. The row is
+  backend kind or destination (the attachments bucket aside), where a miss
+  is expected. The row is
   printed for every runtime, as the other rows are. A switch that changed
   only another use (risk, summary) rebuilds the tools and the prompt and
   counts as `tools_or_prompt_changed`; a switch before a call that already
   has a reason (the session's start, a compaction, a resume, a clear)
   leaves it that reason.
+- `main_calls.by_change.first_model_switch` (nagent): the call after a
+  `/model`, which nagent writes as having nothing to compare with (from
+  v0.19.0, whatever the switch changed). It was under `first_other`.
 - `not_recorded.cut_risk_calls` (nagent): from v0.13.0 the second judgment
   of a risk review is cut off when the first does not approve, and the cut
   call writes no usage record, so it is missing from `tokens`.

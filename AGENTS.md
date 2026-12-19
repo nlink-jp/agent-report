@@ -272,7 +272,9 @@ whether they do, and gem-usage-lens is their other consumer.
     its turns read as before the kind was known.
   - The closed sets (`prefixWords`, `causeWords`, `partNames`,
     `backgroundOps`, `backgroundBy`, `noticeOutcomes`) mirror nagent's
-    code as of v0.19.0 (v0.19.0 added the cause `model_switch`). A word nagent adds later counts under `other`
+    code as of v0.19.0 (v0.19.0 added the cause `model_switch`, in
+    `causeWords` and as `history_cause` → `by_change.first_model_switch`;
+    the history-cause word was in nagent's code only, not its design). A word nagent adds later counts under `other`
     until it is added here; a non-zero `other` is the signal.
   - The leak test for these (`plantAddendumB` in `cmd/root_test.go`)
     plants a path-shaped marker in every string field, read or not.
@@ -292,8 +294,10 @@ whether they do, and gem-usage-lens is their other consumer.
   - `model_switch` (v0.19.0): `track` decodes only `cause` and `uses`.
     `uses[].dest` (project, location, bucket, origin) is kept as raw
     bytes in `transcript.Use.Dest` and only compared (`mainOf`,
-    `mainMoved`: compacted JSON, compared only when the assignment before
-    has a dest — nagent's `AssignmentDiffers` rule). `s.main` follows the
+    `mainMoved`: the dest as a map without `bucket` — where attachments
+    go, not what the cache follows — re-marshalled with sorted keys;
+    compared only when the assignment before has a dest — nagent's
+    `AssignmentDiffers` rule; backend kind and model always). `s.main` follows the
     header, then every switch record (cause `resume` included). Cause
     `switch` sets `rebuilt`; if main moved, the reset is `model_switch`
     unless a stronger reset is waiting, else it is `declared()`. The

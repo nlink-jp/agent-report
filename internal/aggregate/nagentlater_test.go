@@ -280,6 +280,12 @@ func TestOnlyASwitchThatMovesMainIsAReset(t *testing.T) {
 			nil, []transcript.Use{use("main", "vertex", mainModel, there)}, resetModelSwitch},
 		{"another backend kind", []transcript.Use{use("main", "vertex", mainModel, here)},
 			nil, []transcript.Use{use("main", "openai", mainModel, `{"kind":"openai","origin":"http://localhost:8080"}`)}, resetModelSwitch},
+		{"another backend kind alone", []transcript.Use{use("main", "vertex", mainModel, "")},
+			nil, []transcript.Use{use("main", "openai", mainModel, "")}, resetModelSwitch},
+		{"another bucket alone", []transcript.Use{use("main", "vertex", mainModel, `{"kind":"vertex","project":"p1","location":"us-central1","bucket":"b1"}`)},
+			nil, []transcript.Use{use("main", "vertex", mainModel, `{"kind":"vertex","project":"p1","location":"us-central1","bucket":"b2"}`)}, resetDeclared},
+		{"a destination of null before", []transcript.Use{use("main", "vertex", mainModel, "null")},
+			nil, []transcript.Use{use("main", "vertex", mainModel, there)}, resetDeclared},
 		{"only another use", []transcript.Use{use("main", "vertex", mainModel, here), use("summary", "vertex", mainModel, here)},
 			nil, []transcript.Use{use("main", "vertex", mainModel, here), use("summary", "vertex", sideModel, here)}, resetDeclared},
 		{"the same destination written another way", []transcript.Use{use("main", "vertex", mainModel, here)},
@@ -329,5 +335,28 @@ func TestTheSameDestinationWrittenAnotherWayIsTheSame(t *testing.T) {
 		add(4, "message", answer())
 	if mc := runNagent(Options{}, b).MainCalls; row(t, mc.AfterReset, resetDeclared).Calls != 1 {
 		t.Errorf("after_reset %+v; want the call under tools_or_prompt_changed", mc.AfterReset)
+	}
+}
+
+// An unreadable switch before the period is walked, not counted.
+func TestAnUnreadableSwitchBeforeThePeriodIsNotCounted(t *testing.T) {
+	s := newSession("v0.19.0", mainModel).
+		add(1, "model_switch", "switch").
+		add(10, "message", user("go")).
+		add(11, "usage", usage("main", mainModel, 10_000, 0))
+	if rt := runNagent(Options{Since: t0.Add(5 * time.Second)}, s); rt.Anomalies.UnreadableLines != 0 {
+		t.Errorf("unreadable lines = %d; want 0 (the record is before the period)", rt.Anomalies.UnreadableLines)
+	}
+}
+
+// nagent forgets the request it compares with at every switch, so the
+// call after one reads first / first with the cause model_switch in
+// by_change, whatever after_reset makes of it.
+func TestByChangeNamesTheCallAfterASwitch(t *testing.T) {
+	s := newSession("v0.19.0", mainModel).
+		add(0, "message", user("go")).
+		add(1, "usage", changed("first", "first", "model_switch", 10_000, 0))
+	if got := row(t, runNagent(Options{}, s).MainCalls.ByChange, changeFirstModelSwitch).Calls; got != 1 {
+		t.Errorf("first_model_switch = %d calls; want 1", got)
 	}
 }

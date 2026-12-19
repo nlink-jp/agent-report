@@ -172,7 +172,9 @@ and every row is printed even when empty:
   a `compaction`, a `resume` or a `clear`, and the first after the tool list
   or the system prompt changed (`tools_or_prompt_changed`), and in nagent
   from v0.19.0 the first after `/model` sent the conversation to another
-  main model or destination (`model_switch`; a switch that changed only
+  main model, backend kind or destination (`model_switch`; the bucket
+  attachments go to does not count, as the cache does not depend on it; a
+  switch that changed only
   another use rebuilds the tools and the prompt, so it counts as
   `tools_or_prompt_changed`; a switch before a call that already has one
   of the other reasons leaves it that reason). From nagent
@@ -205,9 +207,12 @@ and every row is printed even when empty:
     the declarations, or both changed. They come first in the request and a
     cache serves only what matches from the start, so a call is here
     whatever happened to its conversation.
-  - `first_start`, `first_resume`, `first_clear`, `first_other` — nothing to
-    compare with: the first call of a session, after a resume, after a
-    clear.
+  - `first_start`, `first_resume`, `first_clear`, `first_model_switch`,
+    `first_other` — nothing to compare with: the first call of a session,
+    after a resume, after a clear, after a `/model` (from v0.19.0; nagent
+    forgets the request it compares with at every switch, even one that
+    left main as it was, so this row can hold calls that `after_reset`
+    counts as `tools_or_prompt_changed`).
   - `unrecorded` — a call written before nagent v0.9.0. `other` — words, or
     a pair of words, nagent does not write.
 
@@ -348,12 +353,14 @@ message, so none starts or ends a turn; they are known, so they are not in
   titling that gave none. The title is your words and is never read. The
   titling call itself is a usage record with the source `session_title`.
 - `risk_cut` (v0.13.0): the risk review now runs its two judgments at once
-  and cuts the second off when the first does not approve. The cut call
+  (on a Vertex backend; on an OpenAI-compatible one they still run one
+  after the other and nothing is cut) and cuts the second off when the
+  first does not approve. The cut call
   writes no usage record, so it is missing from `tokens`;
   `not_recorded.cut_risk_calls` says so.
 - `model_switch` (v0.19.0): the conversation moved to another model, with
   `/model` or on a resume. Only its cause and, for the main use, whether
-  the model or the destination changed are read; the model settings
+  the model, the backend kind or the destination changed are read; the model settings
   file's name and the destinations (projects, buckets, server addresses)
   are never printed.
 

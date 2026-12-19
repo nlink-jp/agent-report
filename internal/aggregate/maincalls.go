@@ -71,13 +71,16 @@ const (
 	changeFirstStart        = "first_start"
 	changeFirstResume       = "first_resume"
 	changeFirstClear        = "first_clear"
-	changeFirstOther        = "first_other"
+	// nagent forgets the request it compares with at every /model (from
+	// v0.19.0), whatever the switch changed.
+	changeFirstModelSwitch = "first_model_switch"
+	changeFirstOther       = "first_other"
 )
 
 var changeOrder = []string{
 	changeNone, changeHistoryCompaction, changeHistoryUnknown, changeHistoryOther,
 	changeSystem, changeTools, changeBoth,
-	changeFirstStart, changeFirstResume, changeFirstClear, changeFirstOther,
+	changeFirstStart, changeFirstResume, changeFirstClear, changeFirstModelSwitch, changeFirstOther,
 	Unrecorded, Other,
 }
 
@@ -102,6 +105,8 @@ func changeRow(prefix, history, cause string) string {
 			return changeFirstResume
 		case "clear":
 			return changeFirstClear
+		case "model_switch":
+			return changeFirstModelSwitch
 		}
 		return changeFirstOther
 	case history != "kept" && history != "rewritten":
@@ -462,9 +467,16 @@ func mainOf(uses []transcript.Use) mainUse {
 			continue
 		}
 		m := mainUse{known: true, kind: u.BackendKind, model: u.Model}
-		var b bytes.Buffer
-		if len(u.Dest) > 0 && json.Compact(&b, u.Dest) == nil && b.String() != "null" {
-			m.dest = b.Bytes()
+		// The bucket is where attachments go (main's only, nagent
+		// Dest.Units); the cache follows the endpoint and the model. Keys
+		// are sorted and values compacted by Marshal, so the same place
+		// written another way compares equal.
+		var d map[string]json.RawMessage
+		if len(u.Dest) > 0 && json.Unmarshal(u.Dest, &d) == nil && d != nil {
+			delete(d, "bucket")
+			if b, err := json.Marshal(d); err == nil {
+				m.dest = b
+			}
 		}
 		return m
 	}
@@ -522,8 +534,9 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 		s.reset = resetClear
 		s.rebuilt = true
 	case "model_switch":
-		// Only the cause is read: the rest names the model settings file
-		// and where each use sends the conversation (projects, buckets).
+		// Only the cause and the uses are read, and of each use's
+		// destination (projects, buckets, origins) only whether it is the
+		// same place: the model settings file is never read.
 		// A resume on another model writes cause "resume" beside its
 		// resumed record, which already counts the call as after a resume.
 		var d struct {

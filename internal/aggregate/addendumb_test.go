@@ -363,6 +363,7 @@ func TestChangeRow(t *testing.T) {
 		{"first", "first", "start", "first_start"},
 		{"first", "first", "resume", "first_resume"},
 		{"first", "first", "clear", "first_clear"},
+		{"first", "first", "model_switch", "first_model_switch"}, // nagent v0.19.0
 		{"first", "first", "", "first_other"},
 		{"first", "first", "compaction", "first_other"},
 		{"first", "first", "unknown", "first_other"},
@@ -392,7 +393,7 @@ func TestByChangePrintsEveryRowInOrder(t *testing.T) {
 	mc := New("nagent", Options{}).Result().MainCalls
 	want := []string{"unchanged", "history_compaction", "history_unknown", "history_other",
 		"system_changed", "tools_changed", "both_changed",
-		"first_start", "first_resume", "first_clear", "first_other", "unrecorded", "other"}
+		"first_start", "first_resume", "first_clear", "first_model_switch", "first_other", "unrecorded", "other"}
 	if got := buckets(mc.ByChange); !sameStrings(got, want) {
 		t.Errorf("by_change rows = %v; want %v", got, want)
 	}
