@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
 Read with the records nagent added from v0.13.0 to v0.19.0. On a field
 report of nagent v0.18.1, v0.6.0 counted 131 of them as unknown record
 kinds.
