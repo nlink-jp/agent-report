@@ -50,8 +50,9 @@ type Use struct {
 	Model       string `json:"model"`
 	// Dest is where the use sends the conversation (nagent v0.19.0): a
 	// project, location, bucket or server origin. It is kept as raw bytes
-	// only to tell whether two assignments send main to the same place,
-	// and is never decoded or put into the report.
+	// only to tell whether two assignments send main to the same place
+	// (decoded there into a map of raw values and compared, nothing
+	// more), and is never put into the report.
 	Dest json.RawMessage `json:"dest"`
 }
 

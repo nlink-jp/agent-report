@@ -211,8 +211,10 @@ and every row is printed even when empty:
     `first_other` — nothing to compare with: the first call of a session,
     after a resume, after a clear, after a `/model` (from v0.19.0; nagent
     forgets the request it compares with at every switch, even one that
-    left main as it was, so this row can hold calls that `after_reset`
-    counts as `tools_or_prompt_changed`).
+    left main as it was, and the switch's cause replaces the one before it,
+    so this row can hold calls that `after_reset` counts under another
+    row: `tools_or_prompt_changed`, or the reason already waiting when the
+    switch came after a start, a compaction, a resume or a clear).
   - `unrecorded` — a call written before nagent v0.9.0. `other` — words, or
     a pair of words, nagent does not write.
 
@@ -353,8 +355,9 @@ message, so none starts or ends a turn; they are known, so they are not in
   titling that gave none. The title is your words and is never read. The
   titling call itself is a usage record with the source `session_title`.
 - `risk_cut` (v0.13.0): the risk review now runs its two judgments at once
-  (on a Vertex backend; on an OpenAI-compatible one they still run one
-  after the other and nothing is cut) and cuts the second off when the
+  (when the risk use's backend is Vertex; on an OpenAI-compatible one, or
+  when the second request cannot be built, they still run one after the
+  other and nothing is cut) and cuts the second off when the
   first does not approve. The cut call
   writes no usage record, so it is missing from `tokens`;
   `not_recorded.cut_risk_calls` says so.

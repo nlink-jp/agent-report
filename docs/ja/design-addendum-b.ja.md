@@ -73,7 +73,7 @@ nagent の今のコードが書く語を、そのまま集合にする。
 | 順 | 行 | 条件 |
 |---|---|---|
 | 1 | `unrecorded` | `prefix` の欄が無いか空（v0.9.0 より前の記録） |
-| 2 | `first_start`・`first_resume`・`first_clear`・`first_other` | `prefix` も `history` も `first`。`history_cause` が `start`・`resume`・`clear` ならその行、ほかは `first_other` |
+| 2 | `first_start`・`first_resume`・`first_clear`・`first_model_switch`・`first_other` | `prefix` も `history` も `first`。`history_cause` が `start`・`resume`・`clear`・`model_switch` ならその行、ほかは `first_other`（`first_model_switch` は 2026-12-19 に足した。nagent v0.19.0 が `/model` のたびにこの原因を書くため） |
 | 3 | `both_changed`・`system_changed`・`tools_changed` | `prefix` が `both`・`system`・`tools` で、`history` が `kept` か `rewritten` |
 | 4 | `history_compaction`・`history_unknown`・`history_other` | `prefix` が `same` で `history` が `rewritten`。`history_cause` が `compaction`・`unknown` ならその行、ほかは `history_other` |
 | 5 | `unchanged` | `prefix` が `same` で `history` が `kept` |
@@ -81,7 +81,7 @@ nagent の今のコードが書く語を、そのまま集合にする。
 
   - **nagent が書く組み合わせ**（`prefixtrack.go` の `before`）：比べるものが無いときは `prefix` も `history` も `first`。あるときは `prefix` が `same`・`system`・`tools`・`both` のどれかで、`history` が `kept` か `rewritten`。ほかの組み合わせは書かない。
   - **順の根拠**：リクエストは、システムプロンプトと宣言（前置き）が先で、会話が後ろに並ぶ。キャッシュは頭から一致した分だけ効く。前置きが変われば全体が新しく、前置きが同じで会話が書き換わったなら前置きの分は使い回せる。だから「頭に近い方の変化」を先に取る（今の `tools_or_prompt_changed` と同じ考え）。前置きも会話も変わった呼び出しは、3 の行に入る。
-  - **行の並び**（出力の順）：`unchanged`、`history_compaction`、`history_unknown`、`history_other`、`system_changed`、`tools_changed`、`both_changed`、`first_start`、`first_resume`、`first_clear`、`first_other`、`unrecorded`、`other`。変わっていないものから、全部が新しいものへ並べる。空の行も出す（今の表と同じ）。
+  - **行の並び**（出力の順）：`unchanged`、`history_compaction`、`history_unknown`、`history_other`、`system_changed`、`tools_changed`、`both_changed`、`first_start`、`first_resume`、`first_clear`、`first_model_switch`、`first_other`、`unrecorded`、`other`。変わっていないものから、全部が新しいものへ並べる。空の行も出す（今の表と同じ）。
   - **行の中身**：今の `CallCell`（呼び出しの数・プロンプトとキャッシュのトークン数・当たった回数・当たったときと外れたときの待ち時間）。待ち時間は今の `main_calls` と同じもの（記録の時刻から計る）で、`call_ms` ではない。
   - **合計**：全部の行の `calls` の和は `main_calls.calls` に一致する。
 - **表 2 `unchanged_by_gap`**：表 1 の `unchanged` の呼び出しを、`since_prev_ms` で今の時間の段（`under_30s` … `900s_and_over`、`gapBucket`）に分ける。

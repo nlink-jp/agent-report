@@ -73,7 +73,7 @@ The words nagent's code writes today, taken as the sets.
 | Order | Row | Condition |
 |---|---|---|
 | 1 | `unrecorded` | `prefix` is absent or empty (a record from before v0.9.0) |
-| 2 | `first_start`, `first_resume`, `first_clear`, `first_other` | `prefix` and `history` are both `first`. `history_cause` of `start`, `resume` or `clear` names the row; anything else is `first_other` |
+| 2 | `first_start`, `first_resume`, `first_clear`, `first_model_switch`, `first_other` | `prefix` and `history` are both `first`. `history_cause` of `start`, `resume`, `clear` or `model_switch` names the row; anything else is `first_other` (`first_model_switch` added 2026-12-19 for nagent v0.19.0, which writes that cause after every `/model`) |
 | 3 | `both_changed`, `system_changed`, `tools_changed` | `prefix` is `both`, `system` or `tools`, and `history` is `kept` or `rewritten` |
 | 4 | `history_compaction`, `history_unknown`, `history_other` | `prefix` is `same` and `history` is `rewritten`. `history_cause` of `compaction` or `unknown` names the row; anything else is `history_other` |
 | 5 | `unchanged` | `prefix` is `same` and `history` is `kept` |
@@ -81,7 +81,7 @@ The words nagent's code writes today, taken as the sets.
 
   - **The combinations nagent writes** (`before` in `prefixtrack.go`): with nothing to compare against, `prefix` and `history` are both `first`. Otherwise `prefix` is one of `same`, `system`, `tools` and `both`, and `history` is `kept` or `rewritten`. It writes no other combination.
   - **Why this order**: a request holds the system prompt and the declarations (the prefix) first and the conversation after them. The cache serves only what matches from the head. When the prefix changed, the whole request is new; when the prefix is the same and the conversation was rewritten, the prefix can be reused. So the change nearer the head is taken first (the thinking behind today's `tools_or_prompt_changed`). A call whose prefix and conversation both changed goes in a row of 3.
-  - **Row order** (as printed): `unchanged`, `history_compaction`, `history_unknown`, `history_other`, `system_changed`, `tools_changed`, `both_changed`, `first_start`, `first_resume`, `first_clear`, `first_other`, `unrecorded`, `other` — from nothing changed to everything new. An empty row is printed too (as in today's tables).
+  - **Row order** (as printed): `unchanged`, `history_compaction`, `history_unknown`, `history_other`, `system_changed`, `tools_changed`, `both_changed`, `first_start`, `first_resume`, `first_clear`, `first_model_switch`, `first_other`, `unrecorded`, `other` — from nothing changed to everything new. An empty row is printed too (as in today's tables).
   - **What a row holds**: today's `CallCell` (calls, prompt and cached tokens, hits, and the wait of a hit and of a miss). The wait is the one `main_calls` has today (timed from the records' timestamps), not `call_ms`.
   - **Total**: the `calls` of all rows add up to `main_calls.calls`.
 - **Table 2, `unchanged_by_gap`**: the calls of table 1's `unchanged`, sorted by `since_prev_ms` into today's time rows (`under_30s` … `900s_and_over`, `gapBucket`).
