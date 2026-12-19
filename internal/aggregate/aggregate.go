@@ -83,12 +83,20 @@ var knownKinds = setOf(
 	"connection_lost", "window_full", "library_log", "model_retry",
 	"tool_args_invalid", "mcp_call_unresolved",
 	"prompt_composition", "background", "notice_turn",
+	// nagent v0.13.0: a risk judgment cut off before it answered.
+	"risk_cut",
+	// nagent v0.14.0: a session's title, and an automatic titling that
+	// gave none. The title is free text and is never decoded.
+	"title", "title_failed",
+	// nagent v0.19.0: the conversation moved to another model.
+	"model_switch",
 )
 
 var (
 	tokenSources = setOf("main", "risk", "progress_review", "compact",
 		"summarize_file", "web_search", "web_fetch", "agentic_file_search",
-		"riskbook_learn", "librarian", "intake")
+		"riskbook_learn", "librarian", "intake",
+		sourceSessionTitle)
 	tiers = setOf("safe", "review", "block")
 	// nagent's kinds of backend and its uses (nagent internal/backend).
 	backendKinds = setOf("vertex", "openai")
@@ -110,6 +118,12 @@ var (
 	modelRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]{0,79}(/[A-Za-z0-9][A-Za-z0-9._:+-]{0,79})?$`)
 	serverRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
+
+// sourceSessionTitle is the usage source of nagent's automatic titling
+// call (from v0.14.0, its design §26.5). The call runs beside the main
+// loop, not on its path: the operator does not wait for it, and the next
+// turn may start while it is in flight.
+const sourceSessionTitle = "session_title"
 
 // shellTimeoutMarker opens the line both runtimes append as the last line
 // of a shell result that ran out of time.
@@ -142,6 +156,7 @@ func NotRecorded(runtime string) map[string]string {
 		m["calls_without_usage"] = callsWithoutUsage("nagent")
 		m["cache_misses"] = "with an OpenAI-compatible backend (backend kind openai) nagent writes a cached count of 0 both when nothing was cached and when the server reported no count, so a miss there may be a call whose cache use is unknown; main_calls.by_backend_kind keeps those calls apart"
 		m["main_call_changes"] = "nagent before v0.9.0 wrote nothing on a usage record about what changed in the request since the main call before (prefix, history, since_prev_ms); those calls are under unrecorded in main_calls.by_change"
+		m["cut_risk_calls"] = "from v0.13.0 nagent runs the two judgments of a risk review at once and cuts the second off when the first does not approve; the cut call writes no usage record (its amount is not known), so it is missing from tokens"
 		m["model_call_time"] = "nagent before v0.9.0 wrote no call time on a usage record, and an agentic_file_search record is the sum of its child calls and carries none; model_call_time's timed beside its calls says how many carry one"
 	default:
 		m["calls_without_usage"] = callsWithoutUsage("gem-agent")
@@ -381,6 +396,7 @@ func (a *Aggregator) Add(f transcript.File) {
 	// made before the cutoff pairs with its result after it.
 	s := sessionState{a: a, laneDefaultRead: laneDefaultRead(a.name, f.Header.Version)}
 	s.reset = resetStart
+	s.main = mainOf(f.Header.Uses)
 	s.recording = recordsRetries(a.name, f.Header.Version)
 	s.loadDeclares = loadDeclares(a.name, f.Header.Version)
 	s.writer = version(f.Header.Version)

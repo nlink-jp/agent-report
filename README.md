@@ -86,7 +86,7 @@ zone). Then, per runtime:
 | `notice_turns` | nagent only: the turns that notices of a background job or an alarm started with no message of yours — the runtime's records by outcome, the notices they carried, the longest chain, and rounds per turn. They are not in `turns` |
 | `background` | nagent only: background jobs and alarms, counted by event and, for each event, by who caused it |
 | `context` | largest prompt per session, cached share of prompt, compactions |
-| `tokens` | calls and tokens per call source (main loop, risk review, …). For nagent this includes `intake`, the evaluator calls its worker makes when it takes in a task: they are written to a file of their own with no session header, counted here and in the other token tables but not as sessions |
+| `tokens` | calls and tokens per call source (main loop, risk review, …). For nagent this includes `intake`, the evaluator calls its worker makes when it takes in a task: they are written to a file of their own with no session header, counted here and in the other token tables but not as sessions. From v0.14.0 it includes `session_title`, the one call that gives a session its title |
 | `tokens_by_model` | the same calls and tokens per model the runtime asked |
 | `tokens_by_backend_kind` | nagent only: the same calls and tokens per kind of backend (`vertex`, `openai`) |
 | `uses` | nagent only: for each use (`main`, `risk`, `summary`, `librarian`), how many sessions started with it on each kind of backend, and on which model — your profile names are never read. It is the assignment at the session's start: a session resumed with another one keeps it here, while `tokens_by_backend_kind` follows the calls. A session from a build that did not record its assignment counts under `unrecorded` |
@@ -158,8 +158,9 @@ up to fewer than `multi_call_responses`.
 
 `main_calls` looks at where the model's time and the prompt tokens went. A
 call starts at the record that ended the work before it — the message it
-answers, a compaction, a round-limit decision, or another model call — and
-ends at its own usage record, so its wait is the model's time, with any
+answers, a compaction, a round-limit decision, or another model call (but
+not nagent's titling call, which runs beside the loop: the next turn can
+start while it is still out) — and ends at its own usage record, so its wait is the model's time, with any
 retry inside it. A call is a *hit* when at least half of its prompt was
 served from the provider's cache. The same calls are sorted several ways,
 and every row is printed even when empty:
@@ -169,7 +170,12 @@ and every row is printed even when empty:
 - `after_reset` — calls whose prompt could not have been sent before, where
   a miss is expected: the session's first (`session_start`), the first after
   a `compaction`, a `resume` or a `clear`, and the first after the tool list
-  or the system prompt changed (`tools_or_prompt_changed`). From nagent
+  or the system prompt changed (`tools_or_prompt_changed`), and in nagent
+  from v0.19.0 the first after `/model` sent the conversation to another
+  main model or destination (`model_switch`; a switch that changed only
+  another use rebuilds the tools and the prompt, so it counts as
+  `tools_or_prompt_changed`; a switch before a call that already has one
+  of the other reasons leaves it that reason). From nagent
   v0.8.0, loading an MCP server's tools changes neither — they are called
   through `mcp_call` — so a load there is not a reset; a reload still is.
 - `by_idle` and `by_prefix_age` — all the other calls, which repeat what the
@@ -282,7 +288,8 @@ main call after anything recomposed it.
 - `records` counts them. `by_prefix` sorts them by how the result differed
   from the one sent before (`first`, `same`, `system`, `tools`, `both`).
 - `by_cause` sorts them by what recomposed it (`start`, `resume`, `clear`,
-  `mcp_reload`, `mcp_settings`, `skills_reload`, `grant`, `mcp_load`), with
+  `mcp_reload`, `mcp_settings`, `skills_reload`, `grant`, `mcp_load`, and
+  from v0.19.0 `model_switch`), with
   `prefix_same` — how many of those left it exactly as it was. A record
   that names two causes counts under both, so the causes can add up to more
   than `records`.
@@ -332,6 +339,23 @@ runtime's records: `started`, or `held_at_bound` where nagent held the
 notices back rather than chain another turn. `notices` adds up the notices
 the started turns carried, `max_chain` is the longest run of such turns one
 after another, and the `n` of `rounds_per_turn` is the turns counted.
+
+From v0.13.0 to v0.19.0 nagent added four record kinds. None of them is a
+message, so none starts or ends a turn; they are known, so they are not in
+`anomalies.unknown_record_kinds`.
+
+- `title` and `title_failed` (v0.14.0): a session's title, and an automatic
+  titling that gave none. The title is your words and is never read. The
+  titling call itself is a usage record with the source `session_title`.
+- `risk_cut` (v0.13.0): the risk review now runs its two judgments at once
+  and cuts the second off when the first does not approve. The cut call
+  writes no usage record, so it is missing from `tokens`;
+  `not_recorded.cut_risk_calls` says so.
+- `model_switch` (v0.19.0): the conversation moved to another model, with
+  `/model` or on a resume. Only its cause and, for the main use, whether
+  the model or the destination changed are read; the model settings
+  file's name and the destinations (projects, buckets, server addresses)
+  are never printed.
 
 ### Comparing versions (`--by-version`)
 

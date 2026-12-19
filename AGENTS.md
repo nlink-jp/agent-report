@@ -272,10 +272,33 @@ whether they do, and gem-usage-lens is their other consumer.
     its turns read as before the kind was known.
   - The closed sets (`prefixWords`, `causeWords`, `partNames`,
     `backgroundOps`, `backgroundBy`, `noticeOutcomes`) mirror nagent's
-    code as of v0.12.0. A word nagent adds later counts under `other`
+    code as of v0.19.0 (v0.19.0 added the cause `model_switch`). A word nagent adds later counts under `other`
     until it is added here; a non-zero `other` is the signal.
   - The leak test for these (`plantAddendumB` in `cmd/root_test.go`)
     plants a path-shaped marker in every string field, read or not.
+- **nagent's v0.13.0–v0.19.0 records** (found by extracting the record
+  kinds from nagent's source at each tag with its
+  `tools/work/coverage/extract` `records` mode, then following the calls
+  whose kind is a variable — `.Record(`, `sessionTitle.write`, `log(` —
+  by hand; `model_switch` was found only in the real transcripts first):
+  - `risk_cut` (v0.13.0), `title`, `title_failed` (v0.14.0) are known and
+    counted nowhere. `title.title` is free text and is never decoded. A
+    cut risk call writes no usage record (`not_recorded.cut_risk_calls`).
+  - The usage source `session_title` (v0.14.0, `sourceSessionTitle`) is
+    the automatic titling call. It runs on its own goroutine after an
+    operator turn, and the next turn may start before it returns, so its
+    usage record does **not** move a main call's start (`track`). Every
+    other non-main source still does.
+  - `model_switch` (v0.19.0): `track` decodes only `cause` and `uses`.
+    `uses[].dest` (project, location, bucket, origin) is kept as raw
+    bytes in `transcript.Use.Dest` and only compared (`mainOf`,
+    `mainMoved`: compacted JSON, compared only when the assignment before
+    has a dest — nagent's `AssignmentDiffers` rule). `s.main` follows the
+    header, then every switch record (cause `resume` included). Cause
+    `switch` sets `rebuilt`; if main moved, the reset is `model_switch`
+    unless a stronger reset is waiting, else it is `declared()`. The
+    header's `set` and the record's `set` and `version` are never read.
+  - The leak test for these is `plantLaterNagent` in `cmd/root_test.go`.
 - **/clear is not countable**: gem-agent's normal /clear opens a new file and
   writes no record, so the report lists it under `not_recorded`.
 - **`mode_start` is written once per process**, so a resumed session has

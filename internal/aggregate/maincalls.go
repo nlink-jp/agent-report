@@ -1,6 +1,7 @@
 package aggregate
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
 	"sort"
@@ -47,12 +48,15 @@ const (
 	resetCompaction = "compaction"
 	resetResume     = "resume"
 	resetClear      = "clear"
+	// nagent moved the conversation to another model mid-session (/model,
+	// from v0.19.0): the new model has none of the old one's cache.
+	resetModelSwitch = "model_switch"
 	// The tool declarations or the system prompt changed: both come
 	// before the conversation in the request, so the whole of it is new.
 	resetDeclared = "tools_or_prompt_changed"
 )
 
-var resetOrder = []string{resetStart, resetCompaction, resetResume, resetClear, resetDeclared}
+var resetOrder = []string{resetStart, resetCompaction, resetResume, resetClear, resetModelSwitch, resetDeclared}
 
 // The rows of MainCalls.ByChange, from a call that sent again what the
 // call before it sent to one whose whole prompt was new.
@@ -438,6 +442,44 @@ type mainCallState struct {
 	// something else rebuilt the prompt since then (or the session
 	// started), so the next call is not one right after a load alone.
 	loaded, rebuilt bool
+	// main is the main use nagent assigned last: the header's, then each
+	// model_switch record's (nagent v0.19.0).
+	main mainUse
+}
+
+// mainUse is what decides whether main's cache survives an assignment
+// change: the backend kind, the model and the destination.
+type mainUse struct {
+	known       bool
+	kind, model string
+	dest        []byte // compacted JSON; nil when not recorded
+}
+
+// mainOf finds the main use of an assignment.
+func mainOf(uses []transcript.Use) mainUse {
+	for _, u := range uses {
+		if u.Purpose != "main" {
+			continue
+		}
+		m := mainUse{known: true, kind: u.BackendKind, model: u.Model}
+		var b bytes.Buffer
+		if len(u.Dest) > 0 && json.Compact(&b, u.Dest) == nil && b.String() != "null" {
+			m.dest = b.Bytes()
+		}
+		return m
+	}
+	return mainUse{}
+}
+
+// mainMoved reports whether main went to another model or place. Either
+// side unknown counts as moved. The destination is compared only when
+// the assignment before records one: a header written by nagent v0.18.1
+// or earlier has none (nagent's own AssignmentDiffers does the same).
+func mainMoved(before, now mainUse) bool {
+	if !before.known || !now.known || before.kind != now.kind || before.model != now.model {
+		return true
+	}
+	return before.dest != nil && !bytes.Equal(before.dest, now.dest)
 }
 
 // moveStart marks t as the end of the work before the next model call.
@@ -479,6 +521,41 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 	case "clear":
 		s.reset = resetClear
 		s.rebuilt = true
+	case "model_switch":
+		// Only the cause is read: the rest names the model settings file
+		// and where each use sends the conversation (projects, buckets).
+		// A resume on another model writes cause "resume" beside its
+		// resumed record, which already counts the call as after a resume.
+		var d struct {
+			Cause string           `json:"cause"`
+			Uses  []transcript.Use `json:"uses"`
+		}
+		if json.Unmarshal(r.Data, &d) != nil {
+			if counted {
+				s.a.rt.Anomalies.UnreadableLines++
+			}
+			return
+		}
+		before, now := s.main, mainOf(d.Uses)
+		s.main = now
+		if d.Cause != "switch" {
+			return
+		}
+		// A switch rebuilds the tools and the system prompt whatever it
+		// changed. Only a change of main's model or destination leaves the
+		// cache behind; a switch that changed another use only is a
+		// rebuild like a reload.
+		s.rebuilt = true
+		if !mainMoved(before, now) {
+			s.declared()
+			return
+		}
+		// A reason already waiting — the session's start, a compaction, a
+		// resume, a clear — keeps the call: it misses for that reason
+		// anyway. It outranks a declaration change, as those do.
+		if s.reset == "" || s.reset == resetDeclared {
+			s.reset = resetModelSwitch
+		}
 	case "mcp_advertise":
 		s.loaded = true
 		if s.loadDeclares {
@@ -553,7 +630,12 @@ func (s *sessionState) track(r transcript.Record, counted bool) {
 			return // the usage case of record counts it as unreadable
 		}
 		if !isMain(u.Source) {
-			s.moveStart(r.TS) // another model call ended here
+			// Automatic titling runs beside the loop and can end while the
+			// next main call is in flight: it ended no work that call
+			// waited for.
+			if u.Source == nil || *u.Source != sourceSessionTitle {
+				s.moveStart(r.TS) // another model call ended here
+			}
 			return
 		}
 		if counted {

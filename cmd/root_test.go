@@ -550,6 +550,84 @@ func TestNoTextOfTheNewRecordsReachesTheOutput(t *testing.T) {
 	}
 }
 
+// plantLaterNagent writes one nagent session holding the records nagent
+// added from v0.13.0 to v0.19.0 — title, title_failed, risk_cut,
+// model_switch, the session_title usage source, and the fields v0.19.0
+// added to the header and the usage record — with a path-shaped marker
+// in every string field, read or not.
+func plantLaterNagent(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".local", "state", "nagent", "sessions", "projects", "-Users-"+marker)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := "/Users/" + marker + "/x"
+	dest := `{"kind":"` + p + `","project":"` + marker + `-prod","location":"` + p + `","bucket":"` + marker + `-media","origin":"https://` + marker + `.example:8080"}`
+	uses := `[{"purpose":"main","backend":"` + p + `","backend_kind":"vertex","model":"gemini-x","dest":` + dest + `},` +
+		`{"purpose":"` + p + `","backend":"` + p + `","backend_kind":"` + p + `","model":"` + p + `","dest":` + dest + `}]`
+	usage := func(ts, source string) string {
+		return `{"ts":"2026-12-19T10:00:` + ts + `Z","kind":"usage","data":{"source":"` + source + `","purpose":"main","backend":"` + p + `","backend_kind":"vertex","location":"` + p + `","model":"gemini-x","prompt":1000,"output":1,"thoughts":0,"cached":0}}`
+	}
+	lines := []string{
+		`{"ts":"2026-12-19T10:00:00Z","kind":"session","data":{"schema":2,"version":"v0.19.0","model":"gemini-x","set":"` + p + `","origin":"` + p + `","uses":` + uses + `}}`,
+		`{"ts":"2026-12-19T10:00:01Z","kind":"message","data":{"role":"user","content":"` + marker + `"}}`,
+		usage("02", "main"),
+		`{"ts":"2026-12-19T10:00:03Z","kind":"risk_cut","data":{"model":"` + p + `","call_ms":"` + p + `"}}`,
+		`{"ts":"2026-12-19T10:00:04Z","kind":"message","data":{"role":"assistant","content":"` + marker + `"}}`,
+		`{"ts":"2026-12-19T10:00:05Z","kind":"title","data":{"title":"` + p + `","source":"` + p + `"}}`,
+		`{"ts":"2026-12-19T10:00:06Z","kind":"title_failed","data":{"reason":"` + p + `"}}`,
+		usage("07", "session_title"),
+		`{"ts":"2026-12-19T10:00:08Z","kind":"model_switch","data":{"cause":"switch","set":"` + p + `","version":"` + p + `","uses":` + strings.Replace(uses, `"model":"gemini-x"`, `"model":"gemini-y"`, 1) + `}}`,
+		`{"ts":"2026-12-19T10:00:09Z","kind":"model_switch","data":{"cause":"` + p + `","set":"` + p + `","version":"` + p + `","uses":` + uses + `}}`,
+		`{"ts":"2026-12-19T10:00:10Z","kind":"model_switch","data":"` + p + `"}`,
+		`{"ts":"2026-12-19T10:00:11Z","kind":"message","data":{"role":"user","content":"` + marker + `"}}`,
+		usage("12", "main"),
+		`{"ts":"2026-12-19T10:00:13Z","kind":"message","data":{"role":"assistant","content":"` + marker + `"}}`,
+	}
+	if err := os.WriteFile(filepath.Join(dir, marker+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// No string of nagent's v0.13.0–v0.19.0 records reaches the output: the
+// title, the reason, the model settings file, the projects, buckets and
+// origins a switch names, the location on a usage record.
+func TestNoTextOfNagentsLaterRecordsReachesTheOutput(t *testing.T) {
+	setHome(t, plantLaterNagent(t))
+	for _, args := range [][]string{
+		{"--since", "all"},
+		{"--since", "all", "--json"},
+		{"--since", "all", "--by-version", "--mcp-names"},
+		{"--since", "all", "--by-version", "--mcp-names", "--json"},
+	} {
+		code, stdout, stderr := runCLI(args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+		if strings.Contains(stdout, marker) || strings.Contains(stderr, marker) {
+			t.Errorf("%v: transcript text leaked into the output:\n%s", args, stdout)
+		}
+	}
+	_, stdout, _ := runCLI("--since", "all", "--json")
+	var rep aggregate.Report
+	if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
+		t.Fatal(err)
+	}
+	n := rep.Runtimes[2]
+	var reset int
+	for _, c := range n.MainCalls.AfterReset {
+		if c.Bucket == "model_switch" {
+			reset = c.Calls
+		}
+	}
+	if n.Anomalies.UnknownRecordKinds != 0 || n.Anomalies.UnreadableLines != 1 || n.Tokens["session_title"].Calls != 1 || n.Turns.Count != 2 || reset != 1 {
+		t.Errorf("nagent anomalies %+v, tokens %+v, turns %d, after_reset model_switch %d; want no unknown kind and one unreadable line (the switch that is no object), one session_title call, 2 turns, 1",
+			n.Anomalies, n.Tokens, n.Turns.Count, reset)
+	}
+}
+
 // The new items as the command prints them: the JSON's numbers, and the
 // table carrying the same.
 func TestTheNewItemsInTheReport(t *testing.T) {

@@ -48,6 +48,11 @@ type Use struct {
 	Purpose     string `json:"purpose"`
 	BackendKind string `json:"backend_kind"`
 	Model       string `json:"model"`
+	// Dest is where the use sends the conversation (nagent v0.19.0): a
+	// project, location, bucket or server origin. It is kept as raw bytes
+	// only to tell whether two assignments send main to the same place,
+	// and is never decoded or put into the report.
+	Dest json.RawMessage `json:"dest"`
 }
 
 // File is one transcript, read whole.

@@ -102,7 +102,7 @@ func TestMainCallTablesPrintEveryBucketInOrder(t *testing.T) {
 	gaps := []string{"under_30s", "30s_to_60s", "60s_to_120s", "120s_to_300s", "300s_to_900s", "900s_and_over"}
 	want := map[string][]string{
 		"size":  {"under_100k", "100k_to_200k", "200k_to_400k", "400k_to_600k", "600k_and_over"},
-		"reset": {"session_start", "compaction", "resume", "clear", "tools_or_prompt_changed"},
+		"reset": {"session_start", "compaction", "resume", "clear", "model_switch", "tools_or_prompt_changed"},
 		"idle":  gaps,
 		"age":   gaps,
 	}
@@ -501,7 +501,8 @@ func TestNotRecordedIsSaidPerRuntime(t *testing.T) {
 		}
 	}
 	// What nagent's records say from v0.9.0 on, and no other runtime's do.
-	for _, key := range []string{"main_call_changes", "model_call_time"} {
+	// cut_risk_calls: from v0.13.0 a cut-off risk judgment writes none.
+	for _, key := range []string{"main_call_changes", "model_call_time", "cut_risk_calls"} {
 		if _, ok := n[key]; !ok {
 			t.Errorf("nagent's report does not explain %q", key)
 		}

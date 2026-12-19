@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Read with the records nagent added from v0.13.0 to v0.19.0. On a field
+report of nagent v0.18.1, v0.6.0 counted 131 of them as unknown record
+kinds.
+
+### Added
+
+- `main_calls.after_reset.model_switch`: the first main call after nagent's
+  `/model` (from v0.19.0) sent the conversation to another main model,
+  backend kind or destination, where a miss is expected. The row is
+  printed for every runtime, as the other rows are. A switch that changed
+  only another use (risk, summary) rebuilds the tools and the prompt and
+  counts as `tools_or_prompt_changed`; a switch before a call that already
+  has a reason (the session's start, a compaction, a resume, a clear)
+  leaves it that reason.
+- `not_recorded.cut_risk_calls` (nagent): from v0.13.0 the second judgment
+  of a risk review is cut off when the first does not approve, and the cut
+  call writes no usage record, so it is missing from `tokens`.
+
+### Fixed
+
+- `anomalies.unknown_record_kinds` no longer counts nagent's `risk_cut`
+  (v0.13.0), `title` and `title_failed` (v0.14.0) and `model_switch`
+  (v0.19.0). None of them is a message, so turns and rounds read as before.
+  The title, the model settings file's name and the destinations a switch
+  names (projects, buckets, server addresses) are never read into the
+  report.
+- nagent's automatic titling call (`session_title`, v0.14.0) is counted
+  under its own source in `tokens`, `model_call_time` and
+  `retries.by_source`; it was under `other`.
+- That titling call runs beside the main loop, and its usage record can
+  land while the next main call is in flight. It no longer moves the start
+  of that call's wait, nor drops that call's retries.
+- `prompt_composition.by_cause` knows nagent's `model_switch` (v0.19.0); it
+  was under `other`.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

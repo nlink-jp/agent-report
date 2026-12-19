@@ -7,8 +7,9 @@ package aggregate
 var (
 	noticeOutcomes = setOf("started", "held_at_bound")
 	prefixWords    = setOf("first", "same", "system", "tools", "both")
-	causeWords     = setOf("start", "resume", "clear", "mcp_reload", "mcp_settings", "skills_reload", "grant", "mcp_load")
-	backgroundOps  = setOf("alarm_set", "alarm_fired", "alarm_cancelled", "job_started", "job_ended",
+	causeWords     = setOf("start", "resume", "clear", "mcp_reload", "mcp_settings", "skills_reload", "grant", "mcp_load",
+		"model_switch") // model_switch: nagent v0.19.0
+	backgroundOps = setOf("alarm_set", "alarm_fired", "alarm_cancelled", "job_started", "job_ended",
 		"job_stopped", "job_timed_out", "job_failed", "swept")
 	backgroundBy = setOf("model", "operator", "session_end", "clear", "timeout", "ceiling", "startup_sweep")
 )
